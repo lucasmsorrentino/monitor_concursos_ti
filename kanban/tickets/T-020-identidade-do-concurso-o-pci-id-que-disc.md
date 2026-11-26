@@ -388,6 +388,18 @@ O QUE ESPERAR NA PRIMEIRA VARREDURA DE VERDADE (amanha, no primeiro tick): os ed
 
 O QUE AINDA NAO ESTA EM PRODUCAO: o alerta do dia da colisao (R-97) e o freio de renotificacao (R-95). Enquanto o R-97 nao for, colisao irresolvivel fica no log e nao chega ao Telegram, que e a divida declarada na spec.
 
+**Decisão do arquiteto (2026-11-26 19:41):** VARREDURA DE ENSAIO EM PRODUCAO, 26/11/2026 19:40, com --dry-run (sem escrita e sem Telegram), contra as fontes reais e o schema v7 ja migrado. Pipeline inteiro de pe: ZERO linhas de ERROR, zero COLISAO no log, e «Varredura concluida com sucesso». O schema novo nao quebrou nada no caminho da varredura.
+
+E ELA MOSTROU O CONSERTO ACONTECENDO, antes de qualquer card sair. A varredura marcou quatro «detectado pela primeira vez», e eu conferi cada um contra o banco:
+- Prefeitura de Blumenau - SC: a area TI ja tem a linha 1681, com a chave 296321. E exatamente a linha que a contabilidade pos-deploy aponta dizendo «o segundo edital dela nunca foi notificado». O segundo edital agora aparece.
+- UNESP, duas vezes, com as duas grafias: a area TI ja tem a 563 (chave 296897) e a 1445 (chave 296735), as duas marcadas como colisao comprovada na contabilidade. Mais dois editais distintos aparecendo.
+- Prefeitura de Itupeva - SP: a area TI ja tem a 1668, com a chave 296743.
+Os quatro sao segundo edital do mesmo orgao na mesma area, com chave diferente da que esta gravada. E o R-83 funcionando: antes, cada um deles sobrescrevia a linha do outro e renotificava.
+
+UMA RESSALVA HONESTA SOBRE O NUMERO: em dry-run nada e escrito, entao duplicata DENTRO da mesma rodada e contada mais de uma vez, porque o segundo item consulta um banco que ainda nao tem o primeiro. O numero de amanha pode ser menor que quatro. O que eu conferi e que cada um dos quatro tem chave diferente da linha que ja existe, e por isso nao sao renotificacao: sao editais que o Lucas nunca viu.
+
+O QUE VIGIAR AMANHA, no primeiro tick: se as duas grafias da UNESP virarem duas linhas e depois se mostrarem o MESMO edital, isso e caso da regra de nome, e o dono dele e o ticket da tabela de decisao (R-100), nao este. Registro aqui para quem for escrever aquela tabela: as duas grafias reais sao «UNESP - Universidade Estadual Paulista Julio de Mesquita Filho - SP» e a mesma com o apelido entre aspas, e as duas existem no banco de producao hoje, em areas diferentes, com chaves diferentes.
+
 ## Notas do Lucas
 <!-- Para liberar a integracao deste ticket, escreva aqui, no comeco de uma linha, a marca de aprovacao do
      dono seguida da data, mais a frase que autorizou. O formato exato da marca esta no `esteira.json`, em
