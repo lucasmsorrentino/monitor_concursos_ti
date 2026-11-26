@@ -369,6 +369,25 @@ CORRECAO DE UM ERRO MEU, para quem ler o historico: a primeira versao do meu scr
 
 CONCLUSAO PARA O DEPLOY: a migracao esta ensaiada sobre o dado real, com backup fresco ao lado. O que falta e passo de operacao, nao de codigo: push para o origin (decisao do dono), atualizar o notebook e a primeira varredura. Enquanto isso nao acontecer, o defeito de identidade segue vivo em producao.
 
+**Decisão do arquiteto (2026-11-26 19:29):** DEPLOY EM PRODUCAO FEITO, 26/11/2026 19:30, autorizado pelo Lucas no chat («Deploya agora»). A porta de mao unica esta atravessada, e ela foi medida dos dois lados.
+
+SEQUENCIA: push dos 38 commits (86be955..339ae0d), pull no notebook, migracao disparada de proposito num passo isolado, e prova de leitura sobre o dado real. A migracao NAO foi deixada para o cron: o tick de hora e so catch-up e sai quieto quando o marcador do dia ja e de hoje, entao a varredura seguinte seria so amanha, sem ninguem olhando. Melhor atravessar a porta com a luz acesa.
+
+AS 13 CHECAGENS DA MIGRACAO EM PRODUCAO, todas OK, medidas antes e depois no mesmo arquivo:
+1.758 linhas antes e depois; ids identicos (min 1, max 1770, soma 1.566.502); sqlite_sequence preservado em 1770; estado_usuario identico (1.757 ativo, 1 ignorado); contagem por area identica (EDUCACAO 971, SOCIOLOGIA_ARTES 412, TI 375); nenhuma coluna perdida; nenhuma coluna nova; tabelas iguais, sem lixo (so editais e sqlite_sequence); idx_editais_identidade criado; sqlite_autoindex_editais_1, que era o UNIQUE(area, nome) de tabela, saiu; PRAGMA integrity_check ok; mesmos ids; e TODAS as 1.758 linhas identicas em todas as colunas comuns, comparadas por nome.
+A ordem das colunas mudou, como o ensaio previu, e isso ja estava conferido como inofensivo neste codigo.
+O backup estava byte a byte igual ao banco vivo no momento da migracao (sha256 b22ddc2f..., o banco nao era escrito desde 13:30), entao o backup das 16:56 era o estado exato de antes. Nao precisou de outro.
+
+A PROVA DO CONSERTO SOBRE O DADO REAL, e esta e a que importa: usei a linha id=1131, que e uma das colisoes comprovadas (IFSP, dois editais na mesma rodada, chave 296044 na linha).
+- item com a chave 296044 -> casa na propria linha 1131. Certo.
+- item com a chave 296538, que e o SEGUNDO edital do IFSP, com o MESMO nome -> devolve None. **Era exatamente aqui que nascia a renotificacao:** antes, esse item casava na linha 1131 pelo nome e sobrescrevia o dado do outro edital, rodada depois de rodada. Agora ele nao casa, e vai entrar como linha propria.
+- item sem chave -> continua casando pelo nome (R-82 preservado).
+Tudo em copia do banco, por leitura, e a copia foi apagada.
+
+O QUE ESPERAR NA PRIMEIRA VARREDURA DE VERDADE (amanha, no primeiro tick): os editais que estavam escondidos dentro de linha colidida passam a ter linha propria e entram como «detectado pela primeira vez». Sao poucos, e cada um e um concurso que o Lucas nunca viu. Nao e spam, e o fim do laco.
+
+O QUE AINDA NAO ESTA EM PRODUCAO: o alerta do dia da colisao (R-97) e o freio de renotificacao (R-95). Enquanto o R-97 nao for, colisao irresolvivel fica no log e nao chega ao Telegram, que e a divida declarada na spec.
+
 ## Notas do Lucas
 <!-- Para liberar a integracao deste ticket, escreva aqui, no comeco de uma linha, a marca de aprovacao do
      dono seguida da data, mais a frase que autorizou. O formato exato da marca esta no `esteira.json`, em
