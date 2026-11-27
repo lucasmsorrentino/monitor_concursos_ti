@@ -155,10 +155,16 @@ custa exatamente uma varredura, nao um dia.
   O requisito existe porque qualquer uma dessas tres coisas basta para ele virar defeito vivo: um servico
   residente de Telegram, uma varredura com thread, ou um segundo processo escrevendo no mesmo arquivo.
 
-- **R-97** A mesma colisao chega ao **alerta do dia**, uma vez por dia como os outros alertas. Requisito
-  separado do R-86 por decisao do dono em 25/11/2026 (secao 4, item 5): o log e o banco, o alerta e o bot, e o
-  ticket da migracao nao carrega o `src/core/bot.py`. Enquanto o R-97 nao integrar, a colisao fica registrada
-  no log e nao chega ao Telegram: isso e divida declarada, com prazo de uma onda, nao requisito abandonado.
+- **R-97** A mesma colisao chega ao **alerta do dia**, uma vez por dia como os outros alertas, **por area** e
+  nomeando ate cinco das linhas que ficaram sem gravar. Requisito separado do R-86 por decisao do dono em
+  25/11/2026 (secao 4, item 5): o log e o banco, o alerta e o bot, e o ticket da migracao nao carrega o
+  `src/core/bot.py`. A divida declarada foi paga dentro do prazo de uma onda: integrada em 27/11/2026. Duas
+  coisas que a redacao original nao dizia e a implementacao teve de fixar, as duas provadas por teste e
+  achadas por revisao, nao por acerto: (a) so a escrita recusada por **unicidade** entra no alerta, porque
+  `IntegrityError` tambem chega por NOT NULL, CHECK e gatilho, e confundir as duas esconde problema de disco
+  atras de problema de dado; a linha de log do R-86 segue cobrindo todo `IntegrityError`, sem mudanca de
+  redacao; (b) o alerta sai **tambem quando a rodada termina por excecao** depois da colisao, senao a colisao
+  fica so no log justamente no dia em que algo mais deu errado. O caso (b) foi generalizado no R-101.
 
 - **R-99** Enquanto a regra de nome nao estiver escrita como tabela (R-100), o `_resolver_nome_sem_colisao` e
   **conservador e nao funde**: o nome novo so vence quando nenhuma outra linha da area o ocupa (COLLATE
