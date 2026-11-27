@@ -221,6 +221,13 @@ custa exatamente uma varredura, nao um dia.
   unico dizendo qual concurso travou o freio. `N` e configuravel, com padrao conservador.
 - **R-96** O freio e por dia e por `id`, nao por area: ele existe para a classe inteira de defeito, nao so
   para a causa de 25/11.
+- **R-102** Card de concurso cuja escrita no banco **nao gravou** nao sai. Hoje, quando `atualizar_concurso`
+  devolve `0`, o card de NOVO ou de ATUALIZACAO ja foi enviado, com `id_interno=0`: ele anuncia um concurso
+  que nao esta no banco e traz botoes cujo `callback_data` aponta para um id que nao existe. E ele se repete a
+  cada rodada enquanto a causa persistir, que e a mesma classe de laco que o R-95 freia. Achado em 26/11/2026
+  pela implementacao do R-97. Suprimir esse card nao cria silencio, que e o que a regra de fail-open proibe: a
+  colisao de identidade continua no log (R-86) e no alerta do dia (R-97), e qualquer outra falha de escrita
+  continua no log. O que nao tem acao possivel e o card com botoes quebrados.
 
 ## 4. Decisoes do dono
 
@@ -245,6 +252,9 @@ custa exatamente uma varredura, nao um dia.
    e a maquina nao sabe dizer se e o mesmo concurso. Ficam fora do reparo automatico ate ele decidir.
 3. **O `N` do freio (R-95).** Sugestao: `3` por dia. Com identidade correta, um concurso legitimo quase nunca
    passa de uma notificacao por dia; tres da folga para avanco de fase e mudanca de prazo no mesmo dia.
+   Encaminhamento do arquiteto em 27/11/2026, sem esperar a decisao: como o R-95 ja manda o `N` vir da config
+   com padrao conservador, a implementacao entra com `3` como padrao e o dono muda num arquivo, sem toque em
+   codigo. A decisao segue dele; ela deixou de bloquear.
 4. **Se o freio entra nesta fase.** Ele e rede de seguranca, nao conserto: sem ele, a fase ainda resolve o
    PED-07. E o primeiro candidato a corte se o dono quiser a fase menor.
 5. **Onde entra o alerta do dia da colisao (R-86/R-97) — DECIDIDA em 25/11/2026: ticket separado.** O
