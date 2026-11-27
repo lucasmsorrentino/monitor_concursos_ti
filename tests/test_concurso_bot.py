@@ -1552,6 +1552,11 @@ class TestPrimeiraCargaPci:
         mock_deps["scraper"].capturar_concursos.return_value = []
         mock_deps["db"].contar_por_fonte.return_value = 0
         mock_deps["db"].buscar_registro.return_value = None
+        # Cada edital entra como linha propria, com id proprio, como devolve o
+        # INSERT do banco real. Um id so para os quatro seria um mesmo
+        # concurso recebendo quatro cards, e o freio de renotificacao o segura.
+        ids = iter(range(101, 105))
+        mock_deps["db"].atualizar_concurso.side_effect = lambda *_, **__: next(ids)
         mock_deps["notifier"].notificar_concurso.return_value = True
 
         bot = ConcursoBot(self._config_pci(base_config, "individual"))
