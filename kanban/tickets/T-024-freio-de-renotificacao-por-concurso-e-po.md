@@ -3,7 +3,7 @@ id: T-024
 titulo: Freio de renotificacao por concurso e por dia
 tipo: codigo
 nivel: M-
-status: pronto
+status: fazendo
 repo: principal
 spec: [SPEC-003, R-95, R-96, R-102, R-103]
 depende_de: [T-021, T-026]
@@ -11,15 +11,15 @@ toca: [src/core/bot.py, tests/test_concurso_bot.py]
 recursos: []
 afinidade:
 retornos: 0
-atualizado: 2026-11-27T13:43-03:00
+atualizado: 2026-11-27T14:02-03:00
 branch: t/T-024-freio-de-renotificacao-por-concurso-e-po
-executor: codex-terra
+executor: glm
 executor_impl: glm
-corpo_lancado: bbd4569e925e
+corpo_lancado: c29f67a28c52
 fora_do_toca: [.env.example, CLAUDE.md, README.md]
-ponta: 4c36da54c7c5df71c44366db22b0ec95ca8169d2
+ponta: 5a412ff34e8c61fc71981b569947fe8fa5952f0e
 executor_rev: codex-terra
-motivo: volta ao implementador: sobra codigo a escrever (R-103, o marcador do alerta so depois da entrega). O que ele entregou para R-95, R-96 e R-102 esta aceito; nao e reprovacao, e requisito novo no mesmo ticket
+motivo: volta curta: falta so o teste guarda do Telegram nao configurado, decidido na nota de 27/11
 ---
 # T-024 · Freio de renotificacao por concurso e por dia
 
@@ -73,6 +73,9 @@ Testes que nascem vermelhos:
   segunda rodada do mesmo dia entrega, e so entao para de repetir
 - `test_alerta_entregue_nao_repete_no_mesmo_dia` (R-103): guarda do comportamento de hoje, que nao pode
   mudar quando o envio da certo
+- `test_telegram_nao_configurado_nao_grava_marcador_e_nao_manda_nada` (R-103, guarda): duas rodadas no mesmo
+  dia com o Telegram sem token ou sem chat, nenhuma mensagem, nenhum marcador, e a rodada marcando `falhou`
+  nas duas. Pina o efeito colateral aceito na decisao do arquiteto de 27/11
 
 ## Fora do escopo
 - Consertar a **causa** das repeticoes. Sao os tickets da identidade e da cota.
@@ -148,6 +151,24 @@ Antes de escrever, confira uma coisa e relate: em que casos o _notificar devolve
 
 3. O QUE NAO ENTRA, para nao haver duvida: o repasse da chave no loader (e do T-031), o resumo por UF (o R-102 fala de card com botao, e aquele nao tem), e os 539 testes do README (defasado desde antes deste ticket, vai para a retro).
 
+**Decisão do arquiteto (2026-11-27 14:02):** RESPOSTA DO ARQUITETO as tres pendencias da volta do R-103, 27/11/2026. Falta uma coisa pequena e so ela; leia o item 1.
+
+PENDENCIA 1, Telegram nao configurado: opcao (a), fica assim. Nesse estado nenhuma mensagem sai nem antes nem agora, e em producao o Telegram esta configurado, senao nenhum card teria saido nunca. Nao vale mexer no notifier para distinguir 'recusado' de 'nao configurado' e ganhar uma linha de log a menos numa configuracao em que o bot nao avisa nada de qualquer jeito.
+
+MAS o teste guarda entra AQUI, nesta volta, e nao em ticket proprio. E um teste, no arquivo em que voce ja esta, sobre comportamento que acabou de nascer: Telegram nao configurado, duas rodadas no mesmo dia, nenhuma mensagem, nenhum marcador gravado, e a rodada marcando falhou nas duas. Abrir ticket para isso custaria um ciclo inteiro de implementador, revisor e integrador por um teste. Comportamento aceito sem teste e comportamento que a proxima mudanca quebra em silencio, e eu acabei de escrever um requisito contra silencio.
+
+Esse e o unico trabalho que falta. Nao mexa em mais nada.
+
+PENDENCIA 3, re-tentar excecao, degradado e heartbeat: confirmo os tres, inclusive o heartbeat. O R-103 que eu escrevi diz 'todos os alertas que passam por ele', e isso foi deliberado. Para o heartbeat eu concordo com a sua leitura: receber a confirmacao do dia atrasada e melhor que um silencio que parece bot morto. Nao tire nenhum da tabela.
+
+ENTREGA PARCIAL, do seu item 2: aceito, e registro como nevoa conhecida. Com mais de um chat, um chat que falha faz os outros ganharem copia na rodada seguinte. E o mesmo contrato do resumo semanal, e consertar isso exigiria marcador por chat, que e complexidade maior que o problema. Fica escrito aqui para a proxima pessoa nao achar que e defeito novo.
+
+PENDENCIA 2, o dead-man do run_daily.sh: achado seu, bom, e virou ticket proprio. Nao e deste ticket: e shell, fora do toca, e sem suite. Registro o motivo de eu ter aberto na hora em vez de deixar para a retro: o dead-man e justamente o aviso que diz que o bot parou de rodar: se o alerta dele se perde, ninguem descobre que nao ha mais varredura.
+
+SEU ITEM 5, a spec defasada na base do worktree: certo, e nao e divergencia. Voce fez o certo lendo o R-103 em main com git show, e fez melhor ainda registrando isso no relatorio. Eu digo ao revisor na nota de revisao, para ele nao abrir a spec do worktree e concluir que o requisito nao existe.
+
+SEU ITEM 1, cobertura alem do plano (nove casos por teste em vez da tabela reduzida): fica. Cobertura a mais nao e desvio quando os nomes do plano estao lá e os casos sao do mesmo requisito.
+
 ## Histórico
 - 2026-11-27 12:56 backlog → pronto · liberado: dono liberou no chat: Libera o T-024 (27/11/2026)
 - 2026-11-27 12:56 pronto → fazendo · implementador · glm M-
@@ -156,3 +177,7 @@ Antes de escrever, confira uma coisa e relate: em que casos o _notificar devolve
 - 2026-11-27 13:41 revisando → bloqueado · revisor: BLOQUEADO · relatório T-024-revisor-1.md · 5 min
 - 2026-11-27 13:42 bloqueado → entregue · manual: bloqueio respondido: era divergencia de hierarquia, resolvida na spec (R-95 com divida declarada, secao 4 item 7). Sobra a exigencia independente, que virou o R-103 e esta no aceite
 - 2026-11-27 13:43 entregue → pronto · manual: volta ao implementador: sobra codigo a escrever (R-103, o marcador do alerta so depois da entrega). O que ele entregou para R-95, R-96 e R-102 esta aceito; nao e reprovacao, e requisito novo no mesmo ticket
+- 2026-11-27 13:43 pronto → fazendo · implementador · glm M-
+- 2026-11-27 14:02 fazendo → entregue · implementador: ENTREGUE · relatório T-024-implementador-2.md · 19 min · ticket mudou depois do prompt · fora do toca: 3 arquivo(s)
+- 2026-11-27 14:02 entregue → pronto · manual: volta curta: falta so o teste guarda do Telegram nao configurado, decidido na nota de 27/11
+- 2026-11-27 14:02 pronto → fazendo · implementador · glm M-
