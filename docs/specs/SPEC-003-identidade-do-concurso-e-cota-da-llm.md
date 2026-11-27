@@ -219,8 +219,25 @@ custa exatamente uma varredura, nao um dia.
 
 - **R-95** Um mesmo `id` que notificaria mais de N vezes no mesmo dia para de notificar, e sai um alerta
   unico dizendo qual concurso travou o freio. `N` e configuravel, com padrao conservador.
+  **Divida declarada, com prazo de uma onda, escrita em 27/11/2026:** o freio entra com o padrao `3` e com o
+  valor **nao** ajustavel em producao, porque o `_config_por_area` do `config/loader.py` monta um conjunto
+  fixo de chaves por area e descarta em silencio qualquer outra, inclusive esta. Medido na implementacao do
+  freio, rodando o `load_monitor_targets` com a chave no JSON e conferindo que ela nao chega ao alvo. O bot le
+  a config e cai no padrao quando a chave falta, e isso esta provado por teste; e a entrega da chave na porta
+  que falta, e ela tem ticket proprio, que tambem conserta o `dias_fonte_parada`, com o mesmo defeito e no
+  mesmo arquivo. Enquanto esse ticket nao integrar, o freio funciona inteiro com `3`: ele conta, corta e
+  avisa. O que nao existe e o ajuste do numero sem toque em codigo.
 - **R-96** O freio e por dia e por `id`, nao por area: ele existe para a classe inteira de defeito, nao so
   para a causa de 25/11.
+- **R-103** Alerta que nao foi entregue **nao conta como entregue**. O marcador de "uma vez por dia" e gravado
+  so depois de o envio dar certo; envio recusado nao grava, e a rodada seguinte do mesmo dia tenta de novo.
+  Hoje o `_alerta_uma_vez_por_dia` grava o marcador logo depois de chamar o envio, sem olhar o resultado, e
+  entao uma recusa do Telegram apaga o alerta daquele dia inteiro em silencio. Vale para **todos** os alertas
+  que passam por ele, nao so o do freio: colisao de identidade, cota, credencial, fonte doente, varredura
+  cega. O padrao certo ja existe no repo, no resumo semanal de filtrados, que nao grava o marcador quando o
+  envio e recusado; e a verificacao do envio ficou barata porque o freio precisou que a funcao de envio
+  passasse a devolver se entregou. Achado na revisao do freio em 27/11/2026: um freio cujo aviso pode se
+  perder e um freio silencioso, que e exatamente o que ele existe para nao ser.
 - **R-102** Card de concurso cuja escrita no banco **nao gravou** nao sai. Hoje, quando `atualizar_concurso`
   devolve `0`, o card de NOVO ou de ATUALIZACAO ja foi enviado, com `id_interno=0`: ele anuncia um concurso
   que nao esta no banco e traz botoes cujo `callback_data` aponta para um id que nao existe. E ele se repete a
@@ -278,6 +295,17 @@ custa exatamente uma varredura, nao um dia.
    de log, e nunca do nome. Quatro rodadas de implementacao foram gastas em comportamento que requisito
    nenhum pediu. A alternativa, a sexta rodada, era apostar que o quinto caso nao existe depois de quatro
    apostas perdidas.
+7. **O `N` do freio sem ajuste em producao - DECIDIDA pelo arquiteto em 27/11/2026: divida declarada no
+   R-95, nao reabertura do ticket.** O ticket do freio foi bloqueado pelo revisor por uma divergencia de
+   hierarquia, e o revisor estava certo: o R-95 exige `N` configuravel, uma nota minha no ticket dizia que o
+   dono mudaria o valor num arquivo sem toque em codigo, e isso era falso, porque o loader descarta a chave.
+   Nota de ticket **nao sobrepoe requisito**: a hierarquia desta esteira e spec normativa, depois `SPEC-NNN`,
+   depois ticket, depois codigo, e eu tentei inverter os dois do meio. O caminho certo nao era argumentar com
+   o revisor, era fazer a spec dizer a verdade, e e o que o R-95 agora diz: o freio entra com `3` fixo, a
+   divida esta escrita com prazo de uma onda e com o ticket que a paga nomeado. Custo da alternativa, que era
+   esperar o conserto do loader e revisar tudo de novo: uma revisao M+ inteira para destravar um numero que
+   ja esta no valor recomendado. Licao, que e minha e nao do implementador: quando eu afirmar que algo e
+   configuravel, medir a cadeia inteira ate a producao antes de escrever a nota.
 
 ## 5. Fora de escopo
 

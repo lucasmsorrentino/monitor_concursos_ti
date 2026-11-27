@@ -3,15 +3,15 @@ id: T-024
 titulo: Freio de renotificacao por concurso e por dia
 tipo: codigo
 nivel: M-
-status: revisando
+status: pronto
 repo: principal
-spec: [SPEC-003, R-95, R-96, R-102]
+spec: [SPEC-003, R-95, R-96, R-102, R-103]
 depende_de: [T-021, T-026]
 toca: [src/core/bot.py, tests/test_concurso_bot.py]
 recursos: []
 afinidade:
 retornos: 0
-atualizado: 2026-11-27T13:36-03:00
+atualizado: 2026-11-27T13:43-03:00
 branch: t/T-024-freio-de-renotificacao-por-concurso-e-po
 executor: codex-terra
 executor_impl: glm
@@ -19,6 +19,7 @@ corpo_lancado: bbd4569e925e
 fora_do_toca: [.env.example, CLAUDE.md, README.md]
 ponta: 4c36da54c7c5df71c44366db22b0ec95ca8169d2
 executor_rev: codex-terra
+motivo: volta ao implementador: sobra codigo a escrever (R-103, o marcador do alerta so depois da entrega). O que ele entregou para R-95, R-96 e R-102 esta aceito; nao e reprovacao, e requisito novo no mesmo ticket
 ---
 # T-024 · Freio de renotificacao por concurso e por dia
 
@@ -43,6 +44,11 @@ percebida no mesmo dia, em vez de depois de treze horas.
       botoes apontando para um id que nao existe, e se repete a cada rodada. A informacao nao se perde: a
       colisao continua no log (R-86) e no alerta do dia (R-97)
 - [ ] O contador do freio **nao e alimentado** por card suprimido pelo R-102: card que nao saiu nao notificou
+- [ ] **O marcador de «uma vez por dia» e gravado so depois de o envio dar certo** (R-103). Envio recusado
+      nao grava, e a rodada seguinte do mesmo dia tenta de novo. Vale para todos os alertas que passam pelo
+      `_alerta_uma_vez_por_dia`, nao so o do freio
+- [ ] Alerta entregue continua nao repetindo no mesmo dia: o comportamento de hoje, quando o envio da certo,
+      fica identico para os cinco alertas que usam a funcao
 - [ ] Suite verde; nenhum teste existente afrouxado
 
 ## Plano de testes
@@ -63,6 +69,10 @@ Testes que nascem vermelhos:
   continua saindo
 - `test_card_suprimido_nao_conta_no_freio` (R-102 com R-95): tres rodadas com a escrita falhando nao travam o
   freio, porque nada foi notificado
+- `test_alerta_recusado_pelo_telegram_tenta_de_novo_na_rodada_seguinte` (R-103): primeiro envio recusado,
+  segunda rodada do mesmo dia entrega, e so entao para de repetir
+- `test_alerta_entregue_nao_repete_no_mesmo_dia` (R-103): guarda do comportamento de hoje, que nao pode
+  mudar quando o envio da certo
 
 ## Fora do escopo
 - Consertar a **causa** das repeticoes. Sao os tickets da identidade e da cota.
@@ -116,8 +126,33 @@ PONTO 3, o duble ajustado. Concordo que e correcao de duble e nao afrouxamento, 
 
 PONTO 2, os '539 testes' do README em tres lugares, com a suite em 667: ja estava defasado na base. Nao e deste ticket. Anoto para a retro, porque numero de teste escrito a mao em doc envelhece sozinho a cada ticket.
 
+**Decisão do arquiteto (2026-11-27 13:42):** DECISAO DO ARQUITETO sobre o BLOQUEIO, 27/11/2026. Leia isto antes de qualquer coisa; ele responde as duas coisas que o parecer levantou.
+
+1. O BLOQUEIO. O revisor estava certo, e o erro era meu. Ele apontou que o R-95 exige N configuravel, que a SPEC-003 diz que o dono muda o valor num arquivo sem toque em codigo, e que uma nota minha mandava aceitar a entrega com N fixo em 3. Nota de ticket nao sobrepoe requisito: a hierarquia e spec normativa, depois SPEC-NNN, depois ticket, depois codigo, e eu tentei inverter os dois do meio. Bloquear foi o comportamento correto do papel.
+
+O caminho nao e argumentar: e fazer a spec dizer a verdade. Ja esta feito. O R-95 agora traz a divida declarada, com prazo de uma onda, com a medicao e com o ticket que a paga nomeado (o T-031, que tambem conserta o dias_fonte_parada). A secao 4 ganhou o item 7 registrando a decisao e a licao, que e minha: quando eu afirmar que algo e configuravel, medir a cadeia inteira ate a producao antes de escrever a nota.
+
+Entao: NAO refaca nada por causa do bloqueio. O codigo que voce entregou para o R-95, o R-96 e o R-102 esta aceito, e o parecer confirmou com nove mutacoes, todas mortas, e com o primeiro vermelho conferido por ele. O que falta e so o item 2.
+
+2. A EXIGENCIA INDEPENDENTE, e essa e trabalho de verdade. Virou requisito proprio, o R-103, e esta no spec, no aceite e no plano de testes deste ticket. O _alerta_uma_vez_por_dia grava o marcador logo depois de chamar o envio, sem olhar o resultado; eu conferi na linha, e o revisor esta certo. Uma recusa do Telegram apaga o alerta do dia inteiro em silencio, e um freio cujo aviso pode se perder e o freio silencioso que eu proibi no proprio ticket.
+
+Tres coisas que eu fixo para voce nao decidir no escuro:
+
+(a) Conserte na funcao compartilhada, nao so para o freio. Vale para os cinco alertas que passam por ela, e nao existe motivo para o aviso do freio ser o unico confiavel. O padrao certo ja esta no repo, documentado, uma funcao abaixo: o _enviar_resumo_semanal nao grava o marcador quando o envio e recusado, e a docstring dele diz isso em palavras. Siga aquele.
+
+(b) A verificacao ficou barata por causa do seu proprio trabalho: voce fez o _notificar devolver bool para contar so o card aceito. Use o mesmo retorno aqui.
+
+(c) O aceite tem uma guarda obrigatoria: alerta ENTREGUE continua nao repetindo no mesmo dia, identico ao de hoje, para os cinco. Se o seu teste novo passar e essa guarda nao existir, o verde nao vale nada, porque a regressao que importa e justamente a dos alertas que ja funcionam.
+
+Antes de escrever, confira uma coisa e relate: em que casos o _notificar devolve False. Se ele devolver False por algo que nao e recusa de entrega, diga no relatorio em vez de contornar.
+
+3. O QUE NAO ENTRA, para nao haver duvida: o repasse da chave no loader (e do T-031), o resumo por UF (o R-102 fala de card com botao, e aquele nao tem), e os 539 testes do README (defasado desde antes deste ticket, vai para a retro).
+
 ## Histórico
 - 2026-11-27 12:56 backlog → pronto · liberado: dono liberou no chat: Libera o T-024 (27/11/2026)
 - 2026-11-27 12:56 pronto → fazendo · implementador · glm M-
 - 2026-11-27 13:35 fazendo → entregue · implementador: ENTREGUE · relatório T-024-implementador-1.md · 40 min · fora do toca: 3 arquivo(s)
 - 2026-11-27 13:36 entregue → revisando · revisor · codex-terra M+ high
+- 2026-11-27 13:41 revisando → bloqueado · revisor: BLOQUEADO · relatório T-024-revisor-1.md · 5 min
+- 2026-11-27 13:42 bloqueado → entregue · manual: bloqueio respondido: era divergencia de hierarquia, resolvida na spec (R-95 com divida declarada, secao 4 item 7). Sobra a exigencia independente, que virou o R-103 e esta no aceite
+- 2026-11-27 13:43 entregue → pronto · manual: volta ao implementador: sobra codigo a escrever (R-103, o marcador do alerta so depois da entrega). O que ele entregou para R-95, R-96 e R-102 esta aceito; nao e reprovacao, e requisito novo no mesmo ticket

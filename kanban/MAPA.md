@@ -1,10 +1,10 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-11-27 13:38. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-11-27 13:43. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 31 tickets: 7 backlog, 1 revisando, 23 integrado
+- 31 tickets: 7 backlog, 1 pronto, 23 integrado
 - Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
 - Ondas: 5; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
@@ -49,7 +49,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-010 | G- | opus (high) | principal | integrado | Filtro ativo na matriz de decisao e resumo semanal |
-| T-024 | M- | glm | principal | revisando | Freio de renotificacao por concurso e por dia |
+| T-024 | M- | glm | principal | pronto | Freio de renotificacao por concurso e por dia |
 | T-028 ★ | G- | opus (high) | principal | backlog | A regra de nome e de fusao, escrita como tabela de decisao |
 
 ### Onda 3 — depois de T-010, T-015, T-020, T-024, T-026, T-028 (4 em paralelo)
@@ -160,8 +160,6 @@ graph LR
   T024 --> T031
   classDef integrado fill:#d1fae5,stroke:#059669
   class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T025,T026 integrado
-  classDef revisando fill:#ede9fe,stroke:#7c3aed
-  class T024 revisando
   classDef critico stroke-width:3px
   class T020,T028,T027,T029 critico
 ```
