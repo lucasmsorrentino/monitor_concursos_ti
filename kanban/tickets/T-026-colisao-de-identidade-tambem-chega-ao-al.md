@@ -3,14 +3,22 @@ id: T-026
 titulo: Colisao de identidade tambem chega ao alerta do dia
 tipo: codigo
 nivel: M-
-status: backlog
+status: aprovado
 repo: principal
 spec: [SPEC-003, R-97]
 depende_de: [T-020]
 toca: [src/database/manager.py, src/core/bot.py, tests/test_database_manager.py, tests/test_concurso_bot.py]
 recursos: []
 afinidade:
-retornos: 0
+retornos: 1
+atualizado: 2026-11-27T00:25-03:00
+branch: t/T-026-colisao-de-identidade-tambem-chega-ao-al
+executor: codex-terra
+executor_impl: glm
+corpo_lancado: 87f12d79f24b
+fora_do_toca: [CLAUDE.md, README.md, docs/adr/0005-identidade-do-concurso.md]
+ponta: b2186da898243b6d560a6e550417bd63cc5b0144
+executor_rev: codex-terra
 ---
 # T-026 · Colisao de identidade tambem chega ao alerta do dia
 
@@ -92,3 +100,26 @@ arquivo. A cadeia da fase e T-020 → T-026 → T-024 → T-019.
 
 Nao e porta de mao unica e nao tem gate de aprovacao humana: nao transforma dado e nao muda contrato
 consumido de fora. Diferente do T-020 nisso.
+
+**Decisão do arquiteto (2026-11-26 21:21):** Arquiteto, 26/11/2026, antes da rodada 2: as duas exigencias do parecer sao legitimas e as duas entram. Nenhuma e discussao de escopo. Mas a primeira tem uma fronteira que o parecer nao fecha, e eu fecho agora, para voce nao gastar a rodada adivinhando.
+
+FRONTEIRA DA EXIGENCIA 1. Classifique o sinal SO para o alerta. A linha de log do R-86 continua byte a byte como o T-020 a entregou, inclusive no caso de IntegrityError que NAO e de unicidade. Ou seja: todo IntegrityError continua logado como hoje; so o que tem evidencia de violacao de unicidade entra em colisoes_de_identidade. Sim, isso deixa o log dizendo COLISAO DE IDENTIDADE num caso em que nao houve. Eu sei, e e de proposito: a redacao daquele log e do R-86, que e do T-020, ja integrado e ja em producao. Mexer nela aqui seria tocar requisito de outro ticket. Se isso te incomodar, escreva no relatorio e eu decido se abro ticket; nao conserte.
+
+COMO DETECTAR. Pela evidencia que o proprio erro carrega, sem dependencia nova e sem alargar o except. Nao estreite o except para uma subclasse: o rollback e o return 0 valem para todo IntegrityError, como hoje.
+
+EXIGENCIA 2. O alerta tem de sair tambem quando a rodada morre de excecao depois da colisao, e isso e a regra de fail-open do projeto, nao preferencia do revisor. Preserve o alerta de excecao que ja existe, o texto dele e o limite de uma vez por dia. Nao engula a excecao e nao mude a ordem dos alertas de uma rodada que termina normal.
+
+DOCS. Os tres arquivos fora do toca que voce ajustou (README, CLAUDE.md, ADR-0005) estao aceitos: declarados, uma frase cada, e o revisor concordou. Nao precisa desfazer. A frase defasada da SPEC-003 e minha, nao sua: nao toque na spec.
+
+CONTAGEM POR TENTATIVA. Voce declarou que conta tentativa de escrita, nao linha distinta, e o revisor registrou como risco. Fica como esta nesta rodada: e informacao honesta e o alerta nomeia as linhas. Nao mude sem o aceite pedir.
+
+## Histórico
+- 2026-11-26 20:45 backlog → pronto · liberado: dono liberou no chat: Libera (26/11/2026)
+- 2026-11-26 20:45 pronto → fazendo · implementador · glm M-
+- 2026-11-26 21:17 fazendo → entregue · implementador: ENTREGUE · relatório T-026-implementador-1.md · 32 min · fora do toca: 3 arquivo(s)
+- 2026-11-26 21:17 entregue → revisando · revisor · codex-terra M+ high
+- 2026-11-26 21:20 revisando → pronto · revisor: REPROVADO · relatório T-026-revisor-1.md · 4 min
+- 2026-11-26 21:21 pronto → fazendo · implementador · glm M-
+- 2026-11-26 22:03 fazendo → entregue · implementador: ENTREGUE · relatório T-026-implementador-2.md · 42 min · fora do toca: 3 arquivo(s)
+- 2026-11-26 22:03 entregue → revisando · revisor · codex-terra M+ high
+- 2026-11-27 00:25 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-026-revisor-2.md · 142 min

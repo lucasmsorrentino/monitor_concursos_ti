@@ -65,3 +65,5 @@ construa nada em cima do que ele fez.
 
 **Nao implemente o freio apagando notificacao: ele suspende e avisa.** Freio silencioso trocaria um defeito
 ruidoso por um silencioso, que e pior pela regra de fail-open do projeto.
+
+**Decisão do arquiteto (2026-11-26 21:17):** Achado do implementador do T-026, 26/11/2026: quando a escrita colide na unicidade, o bot JA mandou o card de NOVO/ATUALIZACAO com id_interno=0, e esse card se repete a cada rodada enquanto a colisao persistir. Ou seja, existe hoje um card que anuncia um concurso que nao esta no banco, com botoes que apontam para o id 0. O T-026 nao tocou nisso (fora do escopo dele, e e desta classe). Entra aqui como caso obrigatorio do freio: o freio tem de cobrir o card de linha que nao gravou, e os botoes do id 0 nao podem sair. Verificar no codigo antes de implementar: a ordem entre _decidir_e_notificar e o retorno 0 do atualizar_concurso.

@@ -187,6 +187,17 @@ custa exatamente uma varredura, nao um dia.
 - **R-89** O catch-up horario nao roda antes do instante de reset. O marcador e arquivo em `logs/`, lido pelo
   `scripts/run_daily.sh` antes do lock, e reescrito a cada nova ocorrencia.
 - **R-90** Marcador ausente, ilegivel ou com data invalida **nao** impede a varredura: fail-open.
+- **R-101** Sinal que a rodada acumula para relatar no fim chega ao alerta **mesmo quando a rodada termina por
+  excecao**. Vale para a falha de credencial e para a cota (R-87, R-88): as duas nascem na unidade de
+  inteligencia e sao lidas so dentro do `try`, depois das fontes, entao uma excecao posterior manda ao Telegram
+  apenas o alerta generico de excecao, e o alerta que nomeia a causa nunca sai. Medido em 26/11/2026 por
+  reproducao na entrada de rodada: a LLM recusa a credencial na fase do Gran, a lista nacional derruba a rodada
+  depois, e sai uma mensagem so, o "Falha na varredura" generico, com a rodada marcada como falha. Quando a
+  causa e persistente, o alerta que traz a instrucao de conserto nao chega em nenhum dia. O alerta de excecao
+  continua saindo, com o texto que ja tem, e o limite de uma vez por dia vale para os dois. Os sinais de
+  extracao degradada e de fonte doente tem o mesmo formato e ficam **fora** deste requisito por escolha
+  deliberada: sao diagnostico, nao trazem instrucao de conserto, e o alerta generico de excecao ja avisa que a
+  rodada morreu.
 
 ### 3.3. Reparo das linhas que ja colidiram
 
