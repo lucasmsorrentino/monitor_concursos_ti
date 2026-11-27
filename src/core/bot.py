@@ -925,6 +925,12 @@ class ConcursoBot:
         identicas no mesmo dia — e uma area falhando faz TODAS as rodadas do
         dia repetirem, nao so a primeira.
 
+        O marcador do dia so e gravado depois de o Telegram aceitar a
+        mensagem (SPEC-003, R-103). Envio recusado nao grava, e a rodada
+        seguinte do mesmo dia tenta de novo, como em
+        :meth:`_enviar_resumo_semanal`. Gravar sem olhar o resultado fazia uma
+        recusa do Telegram apagar o alerta daquele dia inteiro em silencio.
+
         Args:
             por_area: ``False`` para problema da maquina, nao da area (ex.: login
                 da LLM). O primeiro bot da rodada avisa no proprio chat e os
@@ -1037,7 +1043,10 @@ class ConcursoBot:
 
         Returns:
             ``True`` se o Telegram aceitou a mensagem. Em dry-run nada foi
-            enviado nem recusado, e devolve ``True``.
+            enviado nem recusado, e devolve ``True``. ``False`` quando algum
+            chat nao recebeu (depois das retentativas do notifier) ou quando
+            o Telegram nao esta configurado: nos dois casos a rodada fica
+            marcada como ``falhou``.
         """
         if self.dry_run:
             self.logger.info(f"[DRY-RUN] mensagem suprimida: {mensagem.splitlines()[0][:90]}")

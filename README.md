@@ -190,6 +190,8 @@ filtrado nunca chega à matriz e nunca notifica.
 | Concurso que já recebeu o limite de cards no dia (`limite_cards_por_concurso_dia`, padrão 3), contado por `id` do banco e não por área | **Retém o card** e dispara o alerta **🛑 Freio de notificação** com o nome do concurso e quantos cards ele recebeu (1x por dia, por concurso); nada é apagado e a rodada segue normal, sem retry horário ([SPEC-003, R-95 e R-96](docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md)) |
 | Rodada concluída sem novidades e portas saudáveis | Envia heartbeat **✅ Varredura Concluída** (1x por dia por área). Rodada que reteve algum card não o envia: houve concurso que não chegou ao usuário |
 
+Todo alerta da tabela, e o heartbeat **✅**, passa pelo limite de **um por dia** (`_alerta_uma_vez_por_dia`). O marcador do dia **só é gravado depois que o Telegram aceita a mensagem** ([SPEC-003, R-103](docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md)): envio recusado não grava, e a rodada seguinte do mesmo dia tenta de novo. Até 27/11/2026 o marcador era gravado logo depois da chamada de envio, sem olhar o resultado — uma recusa do Telegram apagava o alerta daquele dia em silêncio.
+
 ---
 
 ## 📂 Estrutura do Projeto
