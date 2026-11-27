@@ -1336,6 +1336,12 @@ class ConcursoBot:
         notificou ninguem: marca ``falhou`` (em ``_notificar``), o catch-up
         tenta de novo, e o freio nao conta.
 
+        O corte e a contagem olham o mesmo instante: o dia do contador e
+        conferido na decisao, e o card aceito fica no dia em que ela foi
+        tomada, ainda que o envio termine depois da meia-noite. Rodada que
+        atravessa a meia-noite ja decide o card seguinte pelo dia novo
+        (:meth:`_cards_de_hoje`).
+
         Em dry-run nada e consultado nem gravado: o card so entra no log,
         como sempre.
 
@@ -1421,13 +1427,22 @@ class ConcursoBot:
         return os.path.join(LOG_DIR, f".freio_{self.area_slug}")
 
     def _cards_de_hoje(self) -> tuple[dict[int, int], str]:
-        """Cards entregues hoje, por `id` de concurso: o contador do freio.
+        """Cards entregues hoje, por `id` de concurso: o contador do freio, e
+        o dia a que ele se refere.
 
-        Le o marcador na primeira consulta da rodada e guarda ate o fim, com
-        o dia dessa leitura: rodada que atravessa a meia-noite grava a
-        contagem no dia em que ela aconteceu. O marcador guarda o dia no
-        formato dos outros e e comparado com o mesmo relogio, entao a
-        contagem vira o dia junto com eles.
+        Confere o relogio a cada consulta, como os marcadores de alerta fazem
+        no momento do envio, e so le o marcador quando o dia muda. Rodada que
+        atravessa a meia-noite (o catch-up comeca a cada hora, existe o das
+        23h5x) passa ao contador do dia novo, que comeca do zero, em vez de
+        seguir contando no dia velho e prender um concurso que ainda nao
+        recebeu card nenhum hoje.
+
+        Cada decisao de card consulta uma vez so e usa o par devolvido ate o
+        fim: o corte e a gravacao olham o mesmo instante. Se a meia-noite
+        cair no meio de um envio, o card fica no dia em que foi decidido.
+
+        Returns:
+            O contador do dia e o dia, no formato dos marcadores de alerta.
         """
         hoje = date.today().isoformat()
         if hoje != self._dia_do_freio:
@@ -1458,7 +1473,11 @@ class ConcursoBot:
             return {}
 
     def _gravar_contador_do_freio(self, contador: dict[int, int], dia: str) -> None:
-        """Grava o contador do freio, no dia em que ele comecou a ser contado.
+        """Grava o contador do freio do dia `dia`, tal como a decisao o viu.
+
+        Recebe o par de :meth:`_cards_de_hoje` em vez de consulta-lo de novo:
+        no marcador vai o estado em que o corte foi decidido, mesmo que o
+        relogio tenha virado durante o envio.
 
         A troca e atomica, como em `memoria_json.salvar`: rodada interrompida
         no meio da escrita nao deixa um arquivo pela metade. Falha ao gravar e
