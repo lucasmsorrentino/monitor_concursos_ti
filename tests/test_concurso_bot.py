@@ -3124,3 +3124,25 @@ class TestFreioDeRenotificacao:
         alertas = _alertas_de_freio(mock_deps)
         assert len(alertas) == 1
         assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+    def test_card_que_o_telegram_recusou_nao_conta_no_freio(
+        self, mock_deps, base_config
+    ):
+        """So conta o card que chegou.
+
+        Telegram fora por algumas rodadas nao pode ligar o freio: ninguem
+        recebeu nada, e o aviso do freio tambem nao sairia, com o Telegram
+        ainda fora. Nao entregue, nao conta, e a rodada seguinte tenta de novo.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        mock_deps["notifier"].notificar_concurso.return_value = False
+        _rodar(base_config, rodadas=3)      # o Telegram recusa os tres primeiros
+        mock_deps["notifier"].notificar_concurso.return_value = True
+        _rodar(base_config, rodadas=4)      # tres chegam; o quarto fica retido
+
+        # Tres tentativas recusadas e tres cards entregues: so os tres contam.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
