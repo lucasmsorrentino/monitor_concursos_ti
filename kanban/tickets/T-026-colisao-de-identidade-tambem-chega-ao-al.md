@@ -3,7 +3,7 @@ id: T-026
 titulo: Colisao de identidade tambem chega ao alerta do dia
 tipo: codigo
 nivel: M-
-status: aprovado
+status: integrado
 repo: principal
 spec: [SPEC-003, R-97]
 depende_de: [T-020]
@@ -11,14 +11,15 @@ toca: [src/database/manager.py, src/core/bot.py, tests/test_database_manager.py,
 recursos: []
 afinidade:
 retornos: 1
-atualizado: 2026-11-27T00:25-03:00
+atualizado: 2026-11-27T00:27-03:00
 branch: t/T-026-colisao-de-identidade-tambem-chega-ao-al
-executor: codex-terra
+executor: script
 executor_impl: glm
 corpo_lancado: 87f12d79f24b
 fora_do_toca: [CLAUDE.md, README.md, docs/adr/0005-identidade-do-concurso.md]
 ponta: b2186da898243b6d560a6e550417bd63cc5b0144
 executor_rev: codex-terra
+executor_int: script
 ---
 # T-026 · Colisao de identidade tambem chega ao alerta do dia
 
@@ -123,3 +124,5 @@ CONTAGEM POR TENTATIVA. Voce declarou que conta tentativa de escrita, nao linha 
 - 2026-11-26 22:03 fazendo → entregue · implementador: ENTREGUE · relatório T-026-implementador-2.md · 42 min · fora do toca: 3 arquivo(s)
 - 2026-11-26 22:03 entregue → revisando · revisor · codex-terra M+ high
 - 2026-11-27 00:25 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-026-revisor-2.md · 142 min
+- 2026-11-27 00:25 aprovado → integrando · integrador · script
+- 2026-11-27 00:27 integrando → integrado · integrador: INTEGRADO · relatório T-026-integrador-1.md · 1 min

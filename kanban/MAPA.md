@@ -1,11 +1,11 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-11-27 00:25. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-11-27 00:27. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 30 tickets: 7 backlog, 1 aprovado, 22 integrado
-- Caminho crítico restante (peso 15): T-020 → T-026 → T-028 → T-027 → T-029
+- 30 tickets: 7 backlog, 23 integrado
+- Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
 - Ondas: 5; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
 
@@ -42,7 +42,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-009 | M+ | glm (high) | principal | integrado | Porta do MCP ligada na rodada do bot |
 | T-022 | P+ | glm-flash (high) | principal | integrado | O catch-up horario nao roda antes do reset conhecido |
 | T-023 | M- | glm | principal | backlog | Reparar as cinco linhas de identidade colidida |
-| T-026 ★ | M- | glm | principal | aprovado | Colisao de identidade tambem chega ao alerta do dia |
+| T-026 | M- | glm | principal | integrado | Colisao de identidade tambem chega ao alerta do dia |
 
 ### Onda 2 — depois de T-001, T-002, T-003, T-005, T-007, T-009, T-020, T-021, T-026 (3 em paralelo)
 
@@ -156,7 +156,7 @@ graph LR
   T027 --> T029
   T019 --> T030
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T025 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T025,T026 integrado
   classDef critico stroke-width:3px
-  class T020,T026,T028,T027,T029 critico
+  class T020,T028,T027,T029 critico
 ```

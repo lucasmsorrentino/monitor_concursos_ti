@@ -86,6 +86,21 @@ O QUE O T-020 JA FAZ COM ELAS, e isto e bom: depois da migracao, a 1284 ou receb
 
 RECOMENDACAO AO DONO: deixar como esta por enquanto. Linha morta sem estrela nao notifica, nao atrapalha e nao e urgente. Se um dia incomodar, e um ticket proprio de limpeza, com dry-run, e nao um apendice deste. Se quiser o contrario, e uma frase nas suas notas aqui.
 
+**Decisão do arquiteto (2026-11-27 00:30):** Medido na producao em 27/11/2026, na primeira varredura real depois da migracao v7 (zero ERROR no dia, varredura limpa). A varredura das 00:24 disparou DUAS vezes o caminho conservador do R-99, e as duas sao candidatas novas, fora das cinco do R-93:
+
+  TI        'Nova Boa Vista (RS)' tentou virar o nome do id=1130 ('Serra Grande (PB)'); barrado porque o id=1404 ja tem esse nome.
+  EDUCACAO  'Itapororoca PB' tentou virar o nome do id=957 ('Marata RS'); barrado porque o id=1106 ja tem esse nome.
+
+POR QUAL CAMINHO O ITEM CASOU, por eliminacao no codigo integrado: nao foi por link, porque o id=1130 e o id=957 tem como link uma PAGINA DE INDICE do blog do Gran (/concursos-ti/ e /concursos-abertos/) e o _link_e_especifico ja exclui a url de indice; e nao foi por entidade, porque mesma_entidade('Nova Boa Vista RS', 'Serra Grande PB') e falso. Sobra o pci_id. Ou seja: o item de um orgao chegou com o pci_id que esta gravado na linha de OUTRO orgao. Isso e inferencia minha, nao medicao direta: eu nao abri a fonte para ver de que lado esta a chave errada (se o 296049 e de fato do Nova Boa Vista e o Serra Grande o recebeu por engano, ou se a extracao de hoje atribuiu a chave errada ao item). Decidir de que lado esta o erro e caso a caso, pela regra do R-93, e e do dono.
+
+O QUE ISSO MUDA NESTE TICKET. Duas coisas:
+
+1. As cinco linhas do R-93 nao sao o conjunto todo. O spike de 24/11 achou as que ja tinham colidido; estas duas sao as que TENTAM colidir e so nao conseguem porque o R-99 conservador esta no caminho. Enquanto o reparo nao rodar, o R-99 e a unica coisa entre isso e o estrago de 25/11, e ele barra sem consertar: a linha fica com o nome de um orgao e, pelo que se pode inferir, a chave de outro.
+
+2. O log do R-99 virou um DETECTOR que roda toda madrugada, de graca. Recomendacao, e nao exigencia do ticket: o relatorio do --dry-run do reparo deve listar toda linha que aparece numa COLISAO DE NOME do log, nao so as cinco do R-93, e dizer para cada uma qual chave esta gravada e qual nome. Assim o reparo mostra o conjunto real antes de o dono decidir, em vez de assumir cinco.
+
+CONTEXTO DE APOIO, tambem medido hoje: 160 linhas nao tem pci_id (94 TI, 65 EDUCACAO, 1 SOCIOLOGIA_ARTES); e no grupo do link /concursos-ti/ moram 7 linhas, entre elas as duas que eu recomendei deixar como estao (1265 'Nome nao identificado' e 1284 'Luiz Alves (SC)', esta ultima duplicata do id=1158 'Luiz Alves (SC) - TI', que tem chave 296083). Para linha sem chave e com link de indice, a identidade efetiva e so o nome.
+
 ## Notas do Lucas
 <!-- Ao rodar o reparo em producao, cole aqui a saida do --dry-run, a contagem antes e depois, o caminho do
      backup do banco e, no comeco de uma linha, a marca "Recurso notebook: feito". -->
