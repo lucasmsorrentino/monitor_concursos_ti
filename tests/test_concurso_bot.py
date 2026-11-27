@@ -3151,3 +3151,193 @@ class TestFreioDeRenotificacao:
         alertas = _alertas_de_freio(mock_deps)
         assert len(alertas) == 1
         assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+
+# ---------------------------------------------------------------------------
+# Alerta que nao foi entregue nao conta como entregue (SPEC-003, secao 3.4: R-103)
+# ---------------------------------------------------------------------------
+#
+# Todo alerta do bot sai por `_alerta_uma_vez_por_dia`, que gravava o marcador
+# do dia logo depois de chamar o envio, sem olhar o resultado: uma recusa do
+# Telegram apagava o alerta daquele dia inteiro, em silencio. O marcador so
+# pode ser gravado depois de o envio dar certo.
+#
+# Oraculo: o que chega ao Telegram, contado do lado de la por um duble da
+# fronteira; relogio dublado, para o "mesmo dia" ser um dia de verdade.
+
+# O dia do laco de 25/11/2026 e o seguinte.
+DIA_DO_LACO = date(2026, 11, 25)
+DIA_DEPOIS_DO_LACO = date(2026, 11, 26)
+
+
+class TelegramDuble:
+    """Duble da fronteira do Telegram, do lado de la.
+
+    Recusa as primeiras `recusas` tentativas do alerta (zero: entrega tudo);
+    o que nao e o alerta em questao passa na hora. Conta o que o bot tentou
+    mandar e o que chegou: tentativa recusada nao chegou a ninguem.
+    """
+
+    def __init__(self, alerta: str, recusas: int = 0):
+        self.alerta = alerta
+        self.recusas = recusas
+        self.tentativas = 0
+        self.entregues = 0
+
+    def __call__(self, mensagem: str, *_, **__) -> bool:
+        if self.alerta not in mensagem:
+            return True
+        self.tentativas += 1
+        if self.recusas > 0:
+            self.recusas -= 1
+            return False
+        self.entregues += 1
+        return True
+
+
+def _rodada_sem_novidade(mock_deps) -> None:
+    """Rodada quieta: a pagina traz um concurso ja conhecido, que nao gera card."""
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>b</h3>"]
+    mock_deps["ai"].extrair_dados.return_value = {
+        "ignorar": False, "nome": "Orgao", "status": "s",
+        "link": "https://example.com/x", "fase": "previsto",
+        "data_fim_inscricao": None, "data_referencia": None,
+    }
+    mock_deps["db"].buscar_registro.return_value = {
+        "id": 1, "fase": "previsto", "estado_usuario": "ativo",
+        "data_fim_inscricao": None, "nome": "Orgao",
+    }
+
+
+def _heartbeat(mock_deps, base_config, mocker) -> None:
+    """Rodada quieta de verdade: nada novo, e o heartbeat de sempre no fim."""
+    _rodada_sem_novidade(mock_deps)
+
+
+def _varredura_cega(mock_deps, base_config, mocker) -> None:
+    """A pagina nao devolve bloco nenhum e nao ha outra porta ligada."""
+    mock_deps["scraper"].capturar_concursos.return_value = []
+
+
+def _varredura_incompleta(mock_deps, base_config, mocker) -> None:
+    """A LLM perde a pagina inteira na extracao."""
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>bloco</h3>"] * 10
+    mock_deps["ai"].extrair_dados.return_value = {"ignorar": True, "erro": True}
+
+
+def _rodada_que_morre(mock_deps, base_config, mocker) -> None:
+    mock_deps["scraper"].capturar_concursos.side_effect = RuntimeError("site fora")
+
+
+def _credencial_da_llm(mock_deps, base_config, mocker) -> None:
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>a</h3>", "<h3>b</h3>"]
+    mock_deps["ai"].extrair_dados.return_value = {"ignorar": True, "erro": True}
+    mock_deps["ai"].falha_autenticacao = "claude -p sem autenticacao: OAuth expirado"
+
+
+def _cota_da_llm(mock_deps, base_config, mocker) -> None:
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>a</h3>", "<h3>b</h3>"]
+    mock_deps["ai"].extrair_dados.return_value = {"ignorar": True, "erro": True}
+    mock_deps["ai"].cota_volta_em = datetime(2026, 11, 26, 8, 11, 28)
+
+
+def _fonte_parada(mock_deps, base_config, mocker) -> None:
+    """O agregado parece um dia normal, mas o Gran esta congelado ha 89 dias."""
+    _rodada_sem_novidade(mock_deps)
+    mocker.patch(
+        "src.core.bot.saude_fontes.avaliar",
+        return_value=saude_fontes.Diagnostico("gran", 45, 89, vazia=False, parada=True),
+    )
+
+
+def _colisao_de_identidade(mock_deps, base_config, mocker) -> None:
+    """O banco acusa, em toda rodada, uma escrita que bateu na unicidade."""
+    _rodada_sem_novidade(mock_deps)
+    mock_deps["db"].colisoes_de_identidade = [
+        {"area": "TI", "nome": "Prefeitura de Gaspar - SC", "pci_id": "296001"},
+    ]
+
+
+def _freio_de_renotificacao(mock_deps, base_config, mocker) -> None:
+    """O IFSP preso no laco de 25/11/2026: o quarto card do dia fica retido."""
+    _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+
+# Um caso por chamada do `_alerta_uma_vez_por_dia`: a causa que provoca o
+# alerta, um trecho do texto que o usuario le e quantas rodadas a causa leva
+# para o alerta ser tentado pela primeira vez. Nos alertas do R-103 a causa
+# esta la desde a primeira rodada; no freio, tres cards passam antes de o
+# quarto ficar retido.
+ALERTAS_QUE_NAO_SE_REPETEM_NO_DIA = [
+    pytest.param(_varredura_cega, "Não consegui extrair nenhum concurso", 1,
+                 id="varredura_cega"),
+    pytest.param(_varredura_incompleta, "Varredura incompleta", 1,
+                 id="varredura_incompleta"),
+    pytest.param(_rodada_que_morre, "Falha na varredura", 1, id="excecao"),
+    pytest.param(_credencial_da_llm, "IA sem acesso", 1, id="credencial"),
+    pytest.param(_cota_da_llm, "Cota da IA esgotada", 1, id="cota"),
+    pytest.param(_fonte_parada, "Fonte parada", 1, id="fonte_doente"),
+    pytest.param(_colisao_de_identidade, "Colisão de identidade", 1,
+                 id="colisao_de_identidade"),
+    pytest.param(_heartbeat, "Varredura Concluída", 1, id="heartbeat"),
+    pytest.param(_freio_de_renotificacao, TITULO_DO_FREIO, 4, id="freio"),
+]
+
+
+class TestAlertaNaoEntregueNaoContaComoEntregue:
+    """R-103: o marcador de "uma vez por dia" so e gravado depois da entrega.
+
+    Ate aqui o marcador era gravado logo depois da chamada de envio, sem olhar
+    o resultado. Uma recusa do Telegram apagava o alerta daquele dia inteiro,
+    e aviso que pode se perder e silencio: um freio cujo aviso nao chegou
+    trava os cards sem ninguem saber por que.
+    """
+
+    _hoje = staticmethod(_dublar_o_dia)
+
+    @pytest.mark.parametrize(
+        "provocar, trecho, rodadas_ate_o_alerta", ALERTAS_QUE_NAO_SE_REPETEM_NO_DIA
+    )
+    def test_alerta_recusado_pelo_telegram_tenta_de_novo_na_rodada_seguinte(
+        self, mock_deps, base_config, mocker, provocar, trecho, rodadas_ate_o_alerta
+    ):
+        """Primeiro envio recusado; a rodada seguinte do mesmo dia entrega."""
+        provocar(mock_deps, base_config, mocker)
+        telegram = TelegramDuble(trecho, recusas=1)
+        mock_deps["notifier"].notificar.side_effect = telegram
+        self._hoje(mocker, DIA_DO_LACO)
+
+        # O Telegram recusa a primeira tentativa do alerta.
+        _rodar(base_config, rodadas=rodadas_ate_o_alerta)
+        assert (telegram.tentativas, telegram.entregues) == (1, 0)
+
+        # Nao entregue, nao marca: a rodada seguinte, no mesmo dia, tenta de
+        # novo, e agora entrega.
+        _rodar(base_config, rodadas=1)
+        assert (telegram.tentativas, telegram.entregues) == (2, 1)
+
+        # So entao, com o alerta entregue, ele para de repetir.
+        _rodar(base_config, rodadas=2)
+        assert (telegram.tentativas, telegram.entregues) == (2, 1)
+
+    @pytest.mark.parametrize(
+        "provocar, trecho, rodadas_ate_o_alerta", ALERTAS_QUE_NAO_SE_REPETEM_NO_DIA
+    )
+    def test_alerta_entregue_nao_repete_no_mesmo_dia(
+        self, mock_deps, base_config, mocker, provocar, trecho, rodadas_ate_o_alerta
+    ):
+        """Guarda: quando o envio da certo, o comportamento e o de sempre.
+
+        Um alerta por dia enquanto a causa persiste, e de novo no dia seguinte.
+        """
+        provocar(mock_deps, base_config, mocker)
+        telegram = TelegramDuble(trecho)
+        mock_deps["notifier"].notificar.side_effect = telegram
+
+        self._hoje(mocker, DIA_DO_LACO)
+        _rodar(base_config, rodadas=rodadas_ate_o_alerta + 2)
+        assert (telegram.tentativas, telegram.entregues) == (1, 1)
+
+        self._hoje(mocker, DIA_DEPOIS_DO_LACO)
+        _rodar(base_config, rodadas=rodadas_ate_o_alerta + 1)
+        assert (telegram.tentativas, telegram.entregues) == (2, 2)
