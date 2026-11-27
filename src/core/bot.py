@@ -147,6 +147,10 @@ class ConcursoBot:
         # Quando nao e None, editais novos sao acumulados aqui em vez de
         # notificados um a um (primeira carga do PCI).
         self._coletor_carga: list[dict] | None = None
+        # Cards de concurso que a rodada reteve sem enviar (escrita que nao
+        # gravou). So o log e o alerta falam deles; a conta serve para o fim
+        # da rodada nao mandar heartbeat de "nenhuma alteracao relevante".
+        self._cards_retidos = 0
         self.db = DatabaseManager(area=self.area_slug)
         self.ai = IntelligenceUnit(
             model_name=config['ollama_model'],
@@ -195,6 +199,9 @@ class ConcursoBot:
         ``_alertar_colisoes_da_rodada_interrompida``.
         """
         self.logger.info(f"🔍 Iniciando captura de novos editais para area [{self.area_name}]...")
+
+        # Retencao e da rodada que comeca, como o sinal de colisao abaixo.
+        self._cards_retidos = 0
 
         # O sinal de colisao de identidade e da rodada que comeca: nada vaza
         # da rodada anterior para o alerta do fim.
@@ -773,6 +780,15 @@ class ConcursoBot:
             )
             return False
 
+        # A rodada reteve card: houve concurso que nao chegou ao usuario, e o
+        # log ja disse qual e por que. O heartbeat de "nenhuma alteracao
+        # relevante" negaria o que acabou de acontecer.
+        if self._cards_retidos:
+            self.logger.info(
+                f"🚫 Ciclo finalizado: {self._cards_retidos} card(s) retido(s); sem heartbeat."
+            )
+            return False
+
         if validos == 0:
             self.logger.info(
                 f"📭 Nenhum concurso de [{self.area_name}] entre os {total_blocos} blocos "
@@ -1154,6 +1170,9 @@ class ConcursoBot:
                 self.logger.info(f"📥 [CARGA] {nome_raw} acumulado para o resumo.")
                 return "skip"
 
+            if self._card_de_linha_nao_gravada(id_interno, nome_raw, "NOVO"):
+                return "skip"
+
             self.logger.info(f"✨ [NOVO] {nome_raw} detectado pela primeira vez.")
             msg = (
                 f"<b>🆕 NOVO CONCURSO - {self.area_name}</b>\n\n"
@@ -1208,6 +1227,8 @@ class ConcursoBot:
             f"(data_mudou={data_mudou})."
         )
         id_interno = salvar(fase_final)
+        if self._card_de_linha_nao_gravada(id_interno, nome_raw, "ATUALIZACAO"):
+            return "skip"
         linhas_transicao = []
         if avancou:
             linhas_transicao.append(f"📈 <b>{fase_label(fase_antiga)} → {fase_label(fase_nova)}</b>")
@@ -1223,6 +1244,34 @@ class ConcursoBot:
         self._notificar(msg, id_interno=id_interno)
         self.logger.info(f"✅ Banco de dados atualizado para {nome_raw}.")
         return "atualizado"
+
+    def _card_de_linha_nao_gravada(self, id_interno: int, nome: str, card: str) -> bool:
+        """Diz se o card de `nome` fica retido porque a escrita nao gravou.
+
+        O card de concurso carrega o `id` da linha nos botoes. Quando
+        ``atualizar_concurso`` devolve ``0``, a linha nao existe (ou nao foi
+        atualizada) e o card anunciaria um concurso que nao esta no banco,
+        com botoes apontando para um id que nao existe (SPEC-003, R-102). Ele
+        fica retido e a causa nao se perde: o erro nomeado ja saiu no log do
+        servidor (R-86) e, na colisao de identidade, no alerta do dia (R-97).
+
+        Em dry-run a escrita nem acontece e ``0`` e o combinado, nao falha:
+        nada muda la.
+
+        Args:
+            id_interno: o que a escrita devolveu.
+            nome: o nome do concurso, para o log.
+            card: ``"NOVO"`` ou ``"ATUALIZACAO"``, para o log.
+        """
+        if self.dry_run or id_interno > 0:
+            return False
+        self._cards_retidos += 1
+        self.logger.warning(
+            f"🚫 [NAO GRAVADO] {nome}: a escrita no banco nao gravou "
+            f"(id={id_interno}); o card de {card} nao saiu. A causa esta no "
+            f"log do servidor, logo acima."
+        )
+        return True
 
     def _avaliar_elegibilidade(
         self, dados: dict, nome: str, registro: dict | None
