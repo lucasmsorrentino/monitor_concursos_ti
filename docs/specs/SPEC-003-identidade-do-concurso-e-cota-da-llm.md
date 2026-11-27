@@ -229,6 +229,28 @@ custa exatamente uma varredura, nao um dia.
   avisa. O que nao existe e o ajuste do numero sem toque em codigo.
 - **R-96** O freio e por dia e por `id`, nao por area: ele existe para a classe inteira de defeito, nao so
   para a causa de 25/11.
+- **R-104** O que a redacao do R-95, do R-96 e do R-102 nao dizia, decidido na implementacao de 27/11/2026,
+  confirmado pelo arquiteto e provado por teste. Escrito aqui para a proxima pessoa nao redescobrir, que e a
+  licao do item 6 da secao 4 aplicada antes de doer:
+  - o `id` do freio e o `id` da linha no banco. Com o R-102, todo card que sai tem id real;
+  - **so conta o card que o Telegram aceitou.** Sem isso, Telegram fora por tres rodadas ligaria o freio
+    sozinho e o aviso dele nao sairia, que e o freio silencioso que o requisito existe para nao ser;
+  - card retido pelo R-102 **nao conta**, porque nao notificou ninguem, e rodada que reteve card **nao manda**
+    o heartbeat de "nenhuma alteracao relevante", que naquele dia seria mentira;
+  - o freio **nao marca a rodada como falha**: retry nao conserta laco, e marcar faria o catch-up horario
+    repetir a rodada inteira de hora em hora por um problema de dado;
+  - o contador vive em arquivo em `logs/`, por area, com o dia e a contagem por `id`, escrito de forma
+    atomica. Ausente, de outro dia ou ilegivel conta zero: marcador quebrado nunca segura card (fail-open);
+  - `N` valido e inteiro maior ou igual a 1, como numero ou texto. Invalido cai no padrao com `ERROR` no log;
+    ausente cai no padrao sem log;
+  - **o dia e conferido a cada card**, e nao uma vez por rodada; dentro de uma decisao, o corte e a gravacao
+    olham o mesmo instante. Sem isso, uma rodada que comeca as 23h5x e atravessa a virada bloqueia no dia
+    novo um concurso que ainda nao recebeu card nenhum. Achado na segunda revisao, reproduzido pela entrada
+    de rodada.
+  Duas nevoas conhecidas, aceitas: um aviso decidido antes da meia-noite pode ter o marcador gravado no dia
+  seguinte, porque o marcador consulta o relogio por conta propria (janela de segundos dentro da janela de
+  minutos acima, nao reproduzida); e, com mais de um chat, entrega parcial faz a rodada seguinte reenviar a
+  todos, e quem recebeu ganha copia, que e o mesmo contrato do resumo semanal.
 - **R-103** Alerta que nao foi entregue **nao conta como entregue**. O marcador de "uma vez por dia" e gravado
   so depois de o envio dar certo; envio recusado nao grava, e a rodada seguinte do mesmo dia tenta de novo.
   Hoje o `_alerta_uma_vez_por_dia` grava o marcador logo depois de chamar o envio, sem olhar o resultado, e

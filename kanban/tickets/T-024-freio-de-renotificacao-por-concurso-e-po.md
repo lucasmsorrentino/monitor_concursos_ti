@@ -3,7 +3,7 @@ id: T-024
 titulo: Freio de renotificacao por concurso e por dia
 tipo: codigo
 nivel: M-
-status: aprovado
+status: integrado
 repo: principal
 spec: [SPEC-003, R-95, R-96, R-102, R-103]
 depende_de: [T-021, T-026]
@@ -11,15 +11,16 @@ toca: [src/core/bot.py, tests/test_concurso_bot.py]
 recursos: []
 afinidade:
 retornos: 1
-atualizado: 2026-11-27T14:44-03:00
+atualizado: 2026-11-27T14:45-03:00
 branch: t/T-024-freio-de-renotificacao-por-concurso-e-po
-executor: codex-terra
+executor: script
 executor_impl: glm
 corpo_lancado: bd6b46f64395
 fora_do_toca: [.env.example, CLAUDE.md, README.md]
 ponta: 2409baa21eab97f156fcf7727e61b653e3da21a8
 executor_rev: codex-terra
 motivo: volta curta: falta so o teste guarda do Telegram nao configurado, decidido na nota de 27/11
+executor_int: script
 ---
 # T-024 · Freio de renotificacao por concurso e por dia
 
@@ -210,3 +211,5 @@ Nada mais muda. O R-95, o R-96, o R-102, o R-103 e os guardas estao confirmados 
 - 2026-11-27 14:40 fazendo → entregue · implementador: ENTREGUE · relatório T-024-implementador-4.md · 21 min · fora do toca: 3 arquivo(s)
 - 2026-11-27 14:40 entregue → revisando · revisor · codex-terra M+ high
 - 2026-11-27 14:44 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-024-revisor-3.md · 4 min
+- 2026-11-27 14:44 aprovado → integrando · integrador · script
+- 2026-11-27 14:45 integrando → integrado · integrador: INTEGRADO · relatório T-024-integrador-1.md · 1 min
