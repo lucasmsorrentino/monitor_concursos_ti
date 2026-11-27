@@ -70,7 +70,13 @@ e o conflito e logado como `COLISAO DE NOME`. Nenhum caminho funde ou apaga
 linha (SPEC-003, R-99): a regra de fusao espera a tabela de decisao do R-100
 na ADR-0005. Escrita que, mesmo assim, bate na unicidade (uma linha gravada
 por outro escritor entre a busca e a escrita) e logada como
-`COLISAO DE IDENTIDADE`, nunca engolida.
+`COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
+que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
+O bot zera a lista no comeco de cada rodada. Nunca engolida.
+O log nomeado sai para todo `sqlite3.IntegrityError`, que o SQLite levanta
+tambem por NOT NULL, CHECK e gatilho; a lista e mais estreita que o log: so
+entra a escrita que o proprio erro acusa como violacao de unicidade, porque
+o alerta fala de duplicidade de identidade.
 
 Preservar o `id` importa: ele vai no `callback_data` dos botoes do Telegram,
 entao trocar de id invalida os botoes de mensagens ja enviadas.
@@ -85,6 +91,14 @@ _ESTADOS_VALIDOS = ("ativo", "ignorado", "seguindo")
 
 # Unicidade da tabela editais desde o v7: (area, nome, COALESCE(pci_id, '')).
 _INDICE_IDENTIDADE = "idx_editais_identidade"
+
+# Mensagem com que o SQLite relata toda escrita recusada por unicidade, em
+# indice unico ou em chave primaria. E a evidencia que separa a colisao de
+# identidade das outras causas que chegam na mesma `sqlite3.IntegrityError`
+# (NOT NULL, CHECK, tipo errado, `RAISE` de gatilho). Vem da mensagem e nao do
+# codigo do erro (`sqlite_errorcode`), que o modulo `sqlite3` so expoe a partir
+# do Python 3.11, e o projeto suporta o 3.10. O SQLite nao traduz a mensagem.
+_MENSAGEM_DE_UNICIDADE = "UNIQUE constraint failed"
 
 # O criterio unico de nulidade do `pci_id`: nulo e so NULL ou ''. Qualquer
 # outro valor, mesmo so de espacos, e chave. Ele tem uma forma em Python
@@ -143,6 +157,11 @@ class DatabaseManager:
         self.db_path = db_path
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=10.0)
         self.conn.row_factory = sqlite3.Row
+        # Escritas que bateram na unicidade, com area, nome e pci_id, para o
+        # alerta de fim de rodada do bot (SPEC-003, R-97). Lista, e nao
+        # booleano: o alerta precisa nomear as linhas que ficaram sem gravar.
+        # O bot zera no comeco de cada rodada.
+        self.colisoes_de_identidade: list[dict] = []
         self._ensure_schema()
 
     def _ensure_schema(self):
@@ -536,7 +555,13 @@ class DatabaseManager:
         preserva a decisao gravada.
 
         Returns:
-            int: `id` da linha (nova ou existente), ou 0 em erro.
+            int: `id` da linha (nova ou existente), ou 0 em erro. Colisao de
+                identidade tambem entra em :attr:`colisoes_de_identidade`, para
+                o alerta de fim de rodada; erro generico de escrita, nao, porque
+                e outra causa. Colisao, aqui, e a escrita que o proprio erro
+                acusa como violacao de unicidade (`UNIQUE constraint failed`):
+                outro `sqlite3.IntegrityError` (NOT NULL, CHECK, gatilho) sai
+                no log com o mesmo nome e fica fora da lista e do alerta.
         """
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
         # le como ausente, e o COALESCE do UPDATE apagaria o pci_id gravado.
@@ -603,19 +628,37 @@ class DatabaseManager:
             return cursor.lastrowid
         except sqlite3.IntegrityError as e:
             # A regra de identidade escolheu uma linha (ou nenhuma) e a escrita
-            # ainda assim bateu na unicidade: o codigo nao soube resolver. Erro
-            # com nome proprio, para nao se confundir com falha de disco.
+            # ainda assim foi recusada. Quando bate na unicidade, e colisao que
+            # o codigo nao soube resolver. Erro com nome proprio, para nao se
+            # confundir com falha de disco; e a classe cobre tambem o que nao e
+            # unicidade (NOT NULL, CHECK, gatilho), que sai com o mesmo nome.
             self.conn.rollback()
             self.logger.error(
                 f"COLISAO DE IDENTIDADE nao resolvida na area {self.area}: "
                 f"nome={nome!r} pci_id={pci_id!r} link={link!r}. "
                 f"O concurso NAO foi gravado nesta rodada. ({e})"
             )
+            # O log fica no servidor; esta linha e a que chega ao alerta do dia.
+            # O log acima cobre todo IntegrityError; o alerta so a recusa por
+            # unicidade, porque ele diz "duplicidade de identidade".
+            if str(e).startswith(_MENSAGEM_DE_UNICIDADE):
+                self.colisoes_de_identidade.append(
+                    {"area": self.area, "nome": nome, "pci_id": pci_id}
+                )
             return 0
         except sqlite3.Error as e:
             self.conn.rollback()
             self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
             return 0
+
+    def zerar_colisoes_de_identidade(self) -> None:
+        """Esvazia as colisoes acumuladas. O bot chama no comeco de cada rodada.
+
+        O sinal e da rodada, nao do manager: sem o zeramento, uma colisao de
+        hoje voltaria ao alerta de amanha, dizendo que um concurso ficou sem
+        gravar numa rodada em que ele nem apareceu.
+        """
+        self.colisoes_de_identidade.clear()
 
     def _resolver_nome_sem_colisao(
         self,

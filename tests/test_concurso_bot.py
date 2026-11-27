@@ -4,11 +4,14 @@ Foco no orquestrador — todos os subsistemas (scraper, IA, DB, notifier,
 callback processor) sao substituidos por mocks para verificar o fluxo
 de decisao por bloco.
 """
+import logging
+import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from src.core.bot import ConcursoBot
+from src.database.manager import DatabaseManager as BancoReal
 from src.intelligence.langchain_unit import IntelligenceUnit
 from src.scrapers.pci_mcp_scraper import URL_SERVIDOR
 from src.utils import saude_fontes
@@ -41,6 +44,8 @@ def mock_deps(mocker, tmp_path):
     db.buscar_registro.return_value = None
     # Default: upsert retorna id=42.
     db.atualizar_concurso.return_value = 42
+    # Default: nenhuma colisao de identidade nesta rodada.
+    db.colisoes_de_identidade = []
 
     return {
         "scraper": scraper, "db": db, "ai": ai, "notifier": notifier,
@@ -69,6 +74,16 @@ def _amanha() -> str:
 
 def _ontem() -> str:
     return (date.today() - timedelta(days=1)).isoformat()
+
+
+def _dublar_o_dia(mocker, dia: date) -> None:
+    """Dubla o relogio do bot: `date.today()` passa a devolver `dia`."""
+    class _Data(date):
+        @classmethod
+        def today(cls):
+            return cls(dia.year, dia.month, dia.day)
+
+    mocker.patch("src.core.bot.date", _Data)
 
 
 class TestKeywordPreFilter:
@@ -848,6 +863,627 @@ class TestCotaDaLlmEsgotada:
         mensagens = self._mensagens(mock_deps)
         assert len(mensagens) == 1
         assert "cota" in mensagens[0].lower()
+
+
+# ---------------------------------------------------------------------------
+# R-97: a colisao de identidade que o codigo nao resolve chega ao alerta do dia
+# ---------------------------------------------------------------------------
+#
+# O banco e o de verdade, num arquivo temporario: o sinal nasce na escrita real
+# e o bot le o que o manager acumulou. A colisao e fabricada como no teste do
+# log nomeado do proprio manager, com um gatilho SQLite no papel do outro
+# escritor, que grava o mesmo edital logo antes do INSERT. Se a regra de
+# identidade esta correta nao entra aqui.
+#
+# Oraculo: literais escritos a mao. SETE_COLISOES tem sete linhas mesmo, e o
+# alerta lista as cinco primeiras, na ordem em que a porta devolve.
+
+CAUSA_DA_COLISAO = "Colisão de identidade"
+DIA_DA_COLISAO = date(2026, 11, 26)
+DIA_SEGUINTE = date(2026, 11, 27)
+
+# O alerta de excecao de sempre, escrito a mao a partir do texto que o bot
+# manda quando a varredura morre. Tem de sair igual nas rodadas interrompidas.
+ALERTA_DE_EXCECAO = (
+    "⚠️ <b>Falha na varredura - Tecnologia</b>\n\n"
+    "A varredura foi interrompida por um erro: lista nacional fora\n\n"
+    "<i>O bot segue tentando de hora em hora; este aviso não se repete hoje.</i>"
+)
+
+# (nome, pci_id) de cada item da porta do MCP.
+GASPAR_SC = ("Prefeitura de Gaspar - SC", "296001")
+BLUMENAU_SC = ("Prefeitura de Blumenau - SC", "296002")
+TRE_PR = ("Tribunal Regional Eleitoral do Paraná - PR", "296654")
+
+SETE_COLISOES = [
+    ("TRF4 - Tribunal Regional Federal da 4ª Região", "296101"),
+    ("Prefeitura de Tubarão - SC", "296102"),
+    ("TJSC - Tribunal de Justiça de Santa Catarina", "296103"),
+    ("UFSC - Universidade Federal de Santa Catarina", "296104"),
+    ("Prefeitura de Criciúma - SC", "296105"),
+    ("Instituto Federal de Santa Catarina", "296106"),
+    ("Prefeitura de Jaraguá do Sul - SC", "296107"),
+]
+
+
+def _item_da_porta(concurso: tuple[str, str]) -> dict:
+    """Item da porta do MCP para o `(nome, pci_id)`, escrito a mao.
+
+    Formato da SPEC-001, secao 3.1. O prazo fica em 2099 para o item nunca
+    constar de inscricao encerrada, em qualquer dia que o teste simule.
+    """
+    nome, pci_id = concurso
+    return {
+        "ignorar": False,
+        "nome": nome,
+        "status": f"{nome} abre concurso",
+        "link": f"https://www.pciconcursos.com.br/noticias/concurso-{pci_id}",
+        "fase": "inscricoes_abertas",
+        "data_fim_inscricao": "2099-12-31",
+        "data_referencia": None,
+        "pci_id": pci_id,
+        "uf": "SC",
+        "cargos": ["ANALISTA DE SISTEMAS"],
+        "fonte": "pci_mcp",
+        "regiao": "SUL",
+        "cargos_total": 3,
+        "vagas_salario": "10 vagas ate R$ 5.000,00",
+        "termos_origem": ["analista de sistemas"],
+    }
+
+
+def _outro_escritor(caminho_banco: str) -> None:
+    """Gatilho que grava a mesma linha logo antes de cada INSERT.
+
+    E o papel do outro escritor: aquele que a regra de identidade nao ve,
+    porque grava entre a busca e a escrita. O INSERT do bot entao bate na
+    unicidade, e cada item novo da rodada vira uma colisao de verdade.
+    """
+    conn = sqlite3.connect(caminho_banco)
+    conn.execute(
+        """
+        CREATE TRIGGER outro_escritor BEFORE INSERT ON editais
+        BEGIN
+            INSERT INTO editais (area, nome, status, link, pci_id, fonte)
+            VALUES (NEW.area, NEW.nome, 'gravado por outro processo', NEW.link,
+                    NEW.pci_id, NEW.fonte);
+        END
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def _validacao_que_aborta(caminho_banco: str) -> None:
+    """Gatilho que aborta cada INSERT com erro de integridade, sem unicidade.
+
+    O `RAISE(ABORT, ...)` chega ao Python como `sqlite3.IntegrityError`, a
+    mesma classe da colisao de identidade, mas a mensagem nao acusa
+    unicidade nenhuma: e outra causa, como um NOT NULL ou um CHECK, vestindo
+    a mesma excecao.
+    """
+    conn = sqlite3.connect(caminho_banco)
+    conn.execute(
+        """
+        CREATE TRIGGER validacao BEFORE INSERT ON editais
+        BEGIN
+            SELECT RAISE(ABORT, 'falha de validacao');
+        END
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
+def _plantar_linhas(caminho_banco: str, linhas) -> None:
+    """Monta no banco um estado que a escrita de hoje nao produz sozinha.
+
+    Cada linha e (id, area, nome, status, link, pci_id), do blog do Gran.
+    """
+    conn = sqlite3.connect(caminho_banco)
+    conn.executemany(
+        "INSERT INTO editais (id, area, nome, status, link, fonte, pci_id)"
+        " VALUES (?, ?, ?, ?, ?, 'gran', ?)",
+        linhas,
+    )
+    conn.commit()
+    conn.close()
+
+
+class TestAlertaDeColisaoDeIdentidade:
+    """R-97: a escrita que bate na unicidade tambem chega ao alerta do dia.
+
+    Ate aqui ela ficava so no log do servidor. O alerta nomeia a causa, conta
+    as linhas e identifica ate cinco, para dar no que agir.
+    """
+
+    def _montar(self, mock_deps, base_config, mocker, tmp_path, itens):
+        """Rodada com a porta do MCP devolvendo `itens` e o banco de verdade.
+
+        O duble do banco do `mock_deps` sai de cena: a colisao nasce na escrita
+        real, e o bot le o sinal do manager real. O Gran devolve um bloco que a
+        LLM ignora, para a rodada nao ter alerta de fonte nem card a mais.
+
+        Returns:
+            O caminho do banco e o duble da porta do MCP, para trocar os itens
+            entre rodadas.
+        """
+        mcp_cls = mocker.patch("src.core.bot.PciMcpScraper")
+        mcp = mcp_cls.return_value
+        mcp.url = URL_SERVIDOR
+        mcp.capturar_concursos.return_value = itens
+
+        mock_deps["scraper"].capturar_concursos.return_value = ["<h3>bloco</h3>"]
+        mock_deps["ai"].extrair_dados.return_value = {"ignorar": True}
+        mock_deps["notifier"].notificar.return_value = True
+        mock_deps["notifier"].notificar_concurso.return_value = True
+
+        base_config["pci_mcp"] = True
+        base_config["pci_mcp_cargos"] = ["analista de sistemas"]
+
+        caminho_banco = str(tmp_path / "concursos.db")
+        mocker.patch(
+            "src.core.bot.DatabaseManager",
+            side_effect=lambda area: BancoReal(area=area, db_path=caminho_banco),
+        )
+        # O schema nasce com o primeiro manager. Cria ja, para o teste poder
+        # plantar estado no arquivo antes da rodada.
+        BancoReal(area="TI", db_path=caminho_banco).fechar_conexao()
+        return caminho_banco, mcp
+
+    @staticmethod
+    def _alertas(mock_deps):
+        """So os alertas de colisao; card de concurso novo sai por outra chamada."""
+        return [
+            c.args[0] for c in mock_deps["notifier"].notificar.call_args_list
+            if CAUSA_DA_COLISAO in c.args[0]
+        ]
+
+    @staticmethod
+    def _mensagens(mock_deps):
+        return [c.args[0] for c in mock_deps["notifier"].notificar.call_args_list]
+
+    def test_colisao_de_identidade_entra_no_alerta_do_dia(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Uma colisao na rodada vira um alerta, e a linha de log de sempre fica.
+
+        O alerta e adicional, nao substituto: o erro nomeado no log sai como
+        sempre, e o alerta e o que leva a colisao ate o Telegram.
+        """
+        _outro_escritor(
+            self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])[0]
+        )
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        mensagens = self._mensagens(mock_deps)
+        assert len(mensagens) == 1
+        alerta = mensagens[0]
+        assert alerta.splitlines()[0] == f"🧩 <b>{CAUSA_DA_COLISAO} - Tecnologia</b>"
+        assert "<b>1</b> concurso <b>não foi gravado nesta rodada</b>" in alerta
+        assert "• TI · Prefeitura de Gaspar - SC · pci_id 296001" in alerta
+        assert "Este aviso não se repete hoje." in alerta
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any(
+            "COLISAO DE IDENTIDADE nao resolvida na area TI: "
+            "nome='Prefeitura de Gaspar - SC' pci_id='296001'" in m
+            for m in erros
+        )
+
+    def test_alerta_de_colisao_nomeia_area_e_concurso(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """O alerta traz area, nome e pci_id de cada linha afetada.
+
+        O item do Gran nao tem pci_id: a linha dele diz isso, em vez de esconder
+        o campo.
+        """
+        _outro_escritor(
+            self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(TRE_PR)])[0]
+        )
+        mock_deps["ai"].extrair_dados.return_value = {
+            "ignorar": False,
+            "nome": "TRE-PR - Tribunal Regional Eleitoral do Paraná",
+            "status": "edital publicado",
+            "link": "https://example.com/tre-pr",
+            "data_fim_inscricao": "2099-12-31",
+            "data_referencia": None,
+            "fase": "inscricoes_abertas",
+        }
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        alertas = self._alertas(mock_deps)
+        assert len(alertas) == 1
+        alerta = alertas[0]
+        assert f"<b>{CAUSA_DA_COLISAO} - Tecnologia</b>" in alerta
+        assert "<b>2</b> concursos <b>não foram gravados nesta rodada</b>" in alerta
+        assert "• TI · TRE-PR - Tribunal Regional Eleitoral do Paraná · sem pci_id" in alerta
+        assert "• TI · Tribunal Regional Eleitoral do Paraná - PR · pci_id 296654" in alerta
+
+    def test_alerta_de_colisao_conta_e_corta_em_cinco(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Com sete colisoes, o alerta diz sete e nomeia cinco."""
+        itens = [_item_da_porta(concurso) for concurso in SETE_COLISOES]
+        _outro_escritor(self._montar(mock_deps, base_config, mocker, tmp_path, itens)[0])
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        alertas = self._alertas(mock_deps)
+        assert len(alertas) == 1
+        alerta = alertas[0]
+        assert "<b>7</b> concursos <b>não foram gravados nesta rodada</b>" in alerta
+        assert alerta.count("\n• ") == 5
+        for nome, pci_id in SETE_COLISOES[:5]:
+            assert f"• TI · {nome} · pci_id {pci_id}" in alerta
+        for nome, _ in SETE_COLISOES[5:]:
+            assert nome not in alerta
+        assert "mais <b>2</b> não listados" in alerta
+
+    def test_rodada_sem_colisao_nao_alerta(self, mock_deps, base_config, mocker, tmp_path):
+        """Guarda: sem colisao nao sai alerta novo, e o que ja existia fica igual.
+
+        A primeira rodada grava o concurso e manda so o card. A segunda o acha
+        sem mudanca e manda so o heartbeat, com o texto de sempre.
+        """
+        self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+
+        primeiro = ConcursoBot(base_config)
+        try:
+            primeiro.executar()
+        finally:
+            primeiro.db.fechar_conexao()
+
+        assert self._mensagens(mock_deps) == []
+        assert mock_deps["notifier"].notificar_concurso.call_count == 1
+
+        segundo = ConcursoBot(base_config)
+        try:
+            segundo.executar()
+        finally:
+            segundo.db.fechar_conexao()
+
+        assert self._mensagens(mock_deps) == [
+            "✅ <b>Varredura Concluída</b>\n\n"
+            "📚 <b>Área:</b> Tecnologia\n"
+            "🔍 Analisei <b>1</b> concursos e não encontrei nenhuma alteração "
+            "relevante desde a última consulta.\n\n"
+            "🕒 <i>Próxima verificação agendada.</i>"
+        ]
+        assert mock_deps["notifier"].notificar_concurso.call_count == 1
+
+    def test_alerta_de_colisao_sai_uma_vez_por_dia(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Duas rodadas no mesmo dia, um alerta so; no dia seguinte ele volta.
+
+        A colisao persiste, com o gatilho la, como persiste uma causa que retry
+        nao conserta: sem o limite diario, o catch-up de hora em hora renderia
+        24 alertas iguais.
+        """
+        _outro_escritor(
+            self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])[0]
+        )
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+
+        for _ in range(2):
+            bot = ConcursoBot(base_config)
+            try:
+                bot.executar()
+            finally:
+                bot.db.fechar_conexao()
+
+        assert len(self._alertas(mock_deps)) == 1
+
+        _dublar_o_dia(mocker, DIA_SEGUINTE)
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert len(self._alertas(mock_deps)) == 2
+
+    def test_contador_de_colisao_zera_entre_rodadas(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Rodada com colisao seguida de rodada limpa nao alerta na segunda.
+
+        O mesmo bot roda as tres rodadas, com o mesmo manager: e o unico jeito
+        de o sinal de uma rodada sobreviver ate a seguinte. E o dia muda entre
+        a segunda e a terceira, para o limite diario nao ser o que cala o
+        alerta: o que o cala e a rodada comecar com o sinal zerado.
+        """
+        caminho_banco, mcp = self._montar(
+            mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)]
+        )
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()      # grava o Gaspar, sem colisao
+
+            _outro_escritor(caminho_banco)
+            mcp.capturar_concursos.return_value = [
+                _item_da_porta(GASPAR_SC), _item_da_porta(BLUMENAU_SC),
+            ]
+            bot.executar()      # o Gaspar e so refresh; o Blumenau colide
+            assert len(self._alertas(mock_deps)) == 1
+
+            _dublar_o_dia(mocker, DIA_SEGUINTE)
+            mcp.capturar_concursos.return_value = [_item_da_porta(GASPAR_SC)]
+            bot.executar()      # rodada limpa, no dia seguinte
+        finally:
+            bot.db.fechar_conexao()
+
+        assert len(self._alertas(mock_deps)) == 1
+        assert self._mensagens(mock_deps)[-1].startswith("✅ <b>Varredura Concluída</b>")
+
+    def test_alerta_de_colisao_e_por_area_nao_global(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """A colisao e dado de uma area: cada area avisa no seu chat, no mesmo dia.
+
+        De proposito diferente do alerta de cota da LLM, que e global.
+        """
+        _outro_escritor(
+            self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])[0]
+        )
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+        educacao = {**base_config, "area": "EDUCACAO", "display_name": "Educação"}
+
+        for config in (base_config, educacao):
+            bot = ConcursoBot(config)
+            try:
+                bot.executar()
+            finally:
+                bot.db.fechar_conexao()
+
+        alertas = self._alertas(mock_deps)
+        assert [a.splitlines()[0] for a in alertas] == [
+            f"🧩 <b>{CAUSA_DA_COLISAO} - Tecnologia</b>",
+            f"🧩 <b>{CAUSA_DA_COLISAO} - Educação</b>",
+        ]
+        assert "• TI · Prefeitura de Gaspar - SC · pci_id 296001" in alertas[0]
+        assert "• EDUCACAO · Prefeitura de Gaspar - SC · pci_id 296001" in alertas[1]
+
+    @staticmethod
+    def _lista_nacional_fora(mocker, base_config) -> None:
+        """Derruba a rodada na fonte seguinte a porta do MCP: a lista nacional.
+
+        E a falha na fronteira depois da colisao: a porta do MCP ja entregou os
+        itens, um deles colidiu, e a rodada morre antes do fim normal.
+        """
+        base_config["pci_nacional"] = True
+        nacional_cls = mocker.patch("src.core.bot.PciNacionalScraper")
+        nacional_cls.return_value.capturar_concursos.side_effect = RuntimeError(
+            "lista nacional fora"
+        )
+
+    def _rodada_interrompida(self, mock_deps, base_config, mocker, tmp_path, concurso=GASPAR_SC):
+        """Banco com o gatilho do outro escritor e a lista nacional fora.
+
+        Returns:
+            O duble da porta do MCP, para trocar qual concurso colida em cada
+            rodada.
+        """
+        caminho_banco, mcp = self._montar(
+            mock_deps, base_config, mocker, tmp_path, [_item_da_porta(concurso)]
+        )
+        _outro_escritor(caminho_banco)
+        self._lista_nacional_fora(mocker, base_config)
+        return mcp
+
+    def test_colisao_de_identidade_avisa_mesmo_em_rodada_interrompida(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """A colisao ja aconteceu quando a rodada morre: ela ainda chega ao alerta.
+
+        A colisao e de verdade (o gatilho do outro escritor) e a falha vem de
+        uma fronteira, a lista nacional do PCI. Sem o alerta a colisao ficaria
+        so no log, que e o que o R-97 existe para nao deixar acontecer. O
+        alerta de excecao sai como sempre, com o texto de sempre: a excecao
+        nao e engolida e a rodada fica marcada como falha.
+        """
+        self._rodada_interrompida(mock_deps, base_config, mocker, tmp_path)
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert bot.falhou is True
+        alertas = self._alertas(mock_deps)
+        assert len(alertas) == 1, "a colisao da rodada interrompida nao chegou ao alerta"
+        assert alertas[0].splitlines()[0] == f"🧩 <b>{CAUSA_DA_COLISAO} - Tecnologia</b>"
+        assert "<b>1</b> concurso <b>não foi gravado nesta rodada</b>" in alertas[0]
+        assert "• TI · Prefeitura de Gaspar - SC · pci_id 296001" in alertas[0]
+        assert "Este aviso não se repete hoje." in alertas[0]
+        # Primeiro a falha, que e a manchete; depois a colisao, que e o detalhe.
+        assert self._mensagens(mock_deps) == [ALERTA_DE_EXCECAO, alertas[0]]
+
+    def test_alertas_da_rodada_interrompida_saem_uma_vez_por_dia(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Os dois alertas da rodada interrompida nao se repetem no mesmo dia.
+
+        A rodada interrompida marca a area como falha, entao o catch-up de hora
+        em hora a repete, e a colisao volta com ela: cada rodada traz um
+        concurso novo que colide. Sem o limite diario seriam dois alertas por
+        hora.
+        """
+        mcp = self._rodada_interrompida(mock_deps, base_config, mocker, tmp_path)
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+
+        for concurso in (BLUMENAU_SC, TRE_PR):
+            mcp.capturar_concursos.return_value = [_item_da_porta(concurso)]
+            bot = ConcursoBot(base_config)
+            try:
+                bot.executar()
+            finally:
+                bot.db.fechar_conexao()
+
+        assert len(self._mensagens(mock_deps)) == 2, "um alerta de excecao e um de colisao por dia"
+
+        _dublar_o_dia(mocker, DIA_SEGUINTE)
+        mcp.capturar_concursos.return_value = [_item_da_porta(SETE_COLISOES[0])]
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        mensagens = self._mensagens(mock_deps)
+        assert [m.splitlines()[0] for m in mensagens] == [
+            "⚠️ <b>Falha na varredura - Tecnologia</b>",
+            f"🧩 <b>{CAUSA_DA_COLISAO} - Tecnologia</b>",
+        ] * 2
+        assert "• TI · TRF4 - Tribunal Regional Federal da 4ª Região · pci_id 296101" in mensagens[3]
+
+    def test_alerta_de_colisao_que_falha_nao_derruba_o_fim_da_rodada(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Se o alerta de colisao nao sai, a queda fica no log e nada mais cai.
+
+        O Telegram entrega o alerta de excecao e cai no de colisao. A excecao
+        nao pode passar dai: o `MultiAreaRunner` roda as areas em sequencia sem
+        isolar uma da outra, e ela derrubaria as seguintes. O alerta de excecao
+        ja tinha saido, e a queda deste fica registrada, em vez de silencio.
+        """
+        self._rodada_interrompida(mock_deps, base_config, mocker, tmp_path)
+        mock_deps["notifier"].notificar.side_effect = [True, RuntimeError("telegram fora")]
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="ConcursoBot"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert bot.falhou is True
+        # O que chegou ao Telegram, na ordem: primeiro o alerta de excecao,
+        # que foi entregue; depois a tentativa do de colisao, e ali o Telegram
+        # caiu. A chamada que levanta tambem fica registrada pelo duble.
+        tentativas = [c.args[0] for c in mock_deps["notifier"].notificar.call_args_list]
+        assert len(tentativas) == 2, "o alerta de colisao nem chegou a ser tentado"
+        assert tentativas[0] == ALERTA_DE_EXCECAO
+        assert CAUSA_DA_COLISAO in tentativas[1]
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any(
+            "o alerta de colisao de identidade nao saiu" in m and "telegram fora" in m
+            for m in erros
+        )
+
+    def test_erro_generico_do_banco_nao_vira_alerta_de_colisao(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Guarda: falha de escrita que nao e de unicidade e outra causa.
+
+        O banco vira so de leitura, como num disco com problema, e a escrita do
+        item falha com erro generico. O log acusa o erro e o alerta de colisao
+        nao sai: confundir os dois esconde problema de disco atras de problema
+        de dado.
+        """
+        self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.db.conn.execute("PRAGMA query_only = ON")
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any("erro ao salvar dados no banco" in m.lower() for m in erros)
+        assert not any("colisao de identidade" in m.lower() for m in erros)
+        assert self._alertas(mock_deps) == []
+
+    def test_erro_de_integridade_sem_unicidade_nao_vira_alerta_de_colisao(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Guarda: `IntegrityError` que nao e de unicidade e outra causa.
+
+        O gatilho aborta a escrita com erro de integridade, sem violacao de
+        unicidade nenhuma: nao houve colisao, o concurso nao foi gravado por
+        outro motivo. O log nomeado de sempre sai para todo erro de
+        integridade, e o alerta de colisao nao sai: ele avisaria uma
+        duplicidade que nao aconteceu.
+        """
+        _validacao_que_aborta(
+            self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])[0]
+        )
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any(
+            "COLISAO DE IDENTIDADE nao resolvida na area TI: "
+            "nome='Prefeitura de Gaspar - SC' pci_id='296001'" in m
+            and "falha de validacao" in m
+            for m in erros
+        )
+        assert self._alertas(mock_deps) == []
+
+    def test_conflito_de_nome_resolvido_nao_vira_alerta_de_colisao(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Guarda: so a colisao de identidade alerta. Conflito de nome e resolvido.
+
+        Duas grafias legadas do mesmo orgao ja estao no banco, e o bloco do Gran
+        chega com o nome de uma pelo link da outra. A linha casada fica com o
+        nome que tinha, a escrita acontece e nada ficou sem gravar.
+        """
+        caminho_banco, _ = self._montar(mock_deps, base_config, mocker, tmp_path, [])
+        _plantar_linhas(caminho_banco, [
+            (1, "TI", "IFSP - SP", "antes", "https://example.com/ifsp-sp", None),
+            (2, "TI", "IFSP", "antes", "https://example.com/ifsp", None),
+        ])
+        mock_deps["ai"].extrair_dados.return_value = {
+            "ignorar": False,
+            "nome": "IFSP",
+            "status": "edital publicado",
+            "link": "https://example.com/ifsp-sp",
+            "data_fim_inscricao": "2099-12-31",
+            "data_referencia": None,
+            "fase": "inscricoes_abertas",
+        }
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("WARNING", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        avisos = [
+            r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING
+        ]
+        assert any("COLISAO DE NOME" in m for m in avisos)
+        assert not any("COLISAO DE IDENTIDADE" in m for m in avisos)
+        assert self._alertas(mock_deps) == []
 
 
 class TestPrimeiraCargaPci:
@@ -2040,15 +2676,7 @@ SEGUNDA_SEGUINTE = date(2026, 11, 30)  # semana ISO 2026-S49
 class TestResumoSemanal:
     """Uma vez por semana por area, o que o filtro silenciou vira uma mensagem."""
 
-    @staticmethod
-    def _hoje(mocker, dia: date) -> None:
-        """Dubla o relogio do bot: `date.today()` passa a devolver `dia`."""
-        class _Data(date):
-            @classmethod
-            def today(cls):
-                return cls(dia.year, dia.month, dia.day)
-
-        mocker.patch("src.core.bot.date", _Data)
+    _hoje = staticmethod(_dublar_o_dia)
 
     def _montar(self, mock_deps, base_config, mocker, filtrados, resumo="semanal"):
         """Rodada saudavel: Gran vazio e a porta do MCP com um item do Sul."""

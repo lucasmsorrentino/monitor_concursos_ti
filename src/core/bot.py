@@ -48,6 +48,10 @@ from src.utils.text import extrair_uf, status_fingerprint
 # rede; perder metade significa que o resultado do dia nao vale nada.
 LIMITE_ERRO_EXTRACAO = 0.20
 
+# Quantas linhas colididas o alerta de fim de rodada nomeia. As demais so
+# entram na contagem: a lista inteira esta no log do servidor, com o link.
+LIMITE_COLISOES_NO_ALERTA = 5
+
 # Marcadores de classe CSS que indicam conteudo lateral, nao o edital em si.
 # Blocos com essas classes sao descartados antes do filtro de palavras.
 _CLASSES_LATERAIS = (
@@ -167,21 +171,34 @@ class ConcursoBot:
         """Executa um ciclo completo de monitoramento.
 
         Fluxo:
-            1. Processa callbacks pendentes do Telegram (cliques em ⭐/❌).
-            2. Cada fonte configurada devolve candidatos. O Gran devolve blocos
+            1. Zera o sinal de colisao de identidade: o alerta do fim e so
+               desta rodada.
+            2. Processa callbacks pendentes do Telegram (cliques em ⭐/❌).
+            3. Cada fonte configurada devolve candidatos. O Gran devolve blocos
                de HTML, que passam pelo filtro de palavras e pela extracao da
                ``IntelligenceUnit``; o PCI devolve dados ja estruturados.
-            3. Matriz de decisao por concurso — ver ``_decidir_e_notificar``.
-            4. Mensagem final: alerta se a varredura ficou cega ou se muitos
+            4. Matriz de decisao por concurso — ver ``_decidir_e_notificar``.
+            5. Mensagem final: alerta se a varredura ficou cega ou se muitos
                blocos se perderam na extracao; caso contrario heartbeat. A
                cegueira por falta de materia-prima (0 blocos do Gran) so vale
                quando nem a pagina de cargo nem a porta do MCP estao ligadas.
-            5. Aviso por fonte doente, quando o agregado ficou quieto.
-            6. Com ``resumo_filtrados == "semanal"``, o resumo do que o filtro
+            6. Alerta de colisao de identidade, se alguma escrita bateu na
+               unicidade do banco — ver ``_alertar_colisoes_de_identidade``.
+            7. Aviso por fonte doente, quando o agregado ficou quieto.
+            8. Com ``resumo_filtrados == "semanal"``, o resumo do que o filtro
                salarial silenciou nos ultimos 7 dias, uma vez por semana ISO
                — ver ``_enviar_resumo_semanal``.
+
+        Essa ordem vale para a rodada que termina normal. Se ela morre por
+        excecao no meio, sai o alerta de excecao e, tendo havido colisao ate
+        ali, o de colisao logo depois — ver
+        ``_alertar_colisoes_da_rodada_interrompida``.
         """
         self.logger.info(f"🔍 Iniciando captura de novos editais para area [{self.area_name}]...")
+
+        # O sinal de colisao de identidade e da rodada que comeca: nada vaza
+        # da rodada anterior para o alerta do fim.
+        self.db.zerar_colisoes_de_identidade()
 
         # Processa cliques pendentes antes do scraping — nao deve travar a varredura.
         self._processar_callbacks_telegram()
@@ -303,6 +320,7 @@ class ConcursoBot:
             alertou_agregado = self._mensagem_final(
                 total_blocos_gran, validos, erros_extracao, novos_cont, atualizados_cont
             )
+            self._alertar_colisoes_de_identidade()
             self._alertar_fontes_doentes(diagnosticos, silenciar=alertou_agregado)
             self._enviar_resumo_semanal()
             self.logger.info("🏁 Ciclo finalizado.")
@@ -318,6 +336,7 @@ class ConcursoBot:
                 f"A varredura foi interrompida por um erro: {html.escape(str(e)[:300])}\n\n"
                 f"<i>O bot segue tentando de hora em hora; este aviso não se repete hoje.</i>"
             )
+            self._alertar_colisoes_da_rodada_interrompida()
 
     @staticmethod
     def _politica_de(config: dict) -> Politica:
@@ -782,6 +801,80 @@ class ConcursoBot:
             f"🕒 <i>Próxima verificação agendada.</i>"
         )
         return False
+
+    def _alertar_colisoes_de_identidade(self) -> None:
+        """Avisa, no fim da rodada, as escritas que bateram na unicidade.
+
+        O erro nomeado de cada colisao e do banco (SPEC-003, R-86) e fica no
+        log do servidor, que ninguem le todo dia. Este alerta e a outra metade
+        do requisito (R-97): leva ao Telegram a colisao que o codigo nao
+        resolveu, dizendo quantas linhas ficaram sem gravar e quais sao.
+
+        Por area, e nao global como o alerta de cota da LLM: a colisao e dado
+        de uma area, e quem for agir precisa saber qual. Nao marca ``falhou``:
+        retry nao conserta conflito de identidade, e marcar faria o catch-up
+        repetir a rodada inteira a cada hora por um problema de dado.
+
+        Entra na lista so a escrita que o erro do banco acusa como violacao de
+        unicidade (ver ``DatabaseManager.atualizar_concurso``). Chamada nos
+        dois fins de rodada: na que termina normal, logo depois da mensagem
+        final; na que morre por excecao, pela
+        :meth:`_alertar_colisoes_da_rodada_interrompida`.
+        """
+        colisoes = self.db.colisoes_de_identidade
+        if not colisoes:
+            return
+
+        total = len(colisoes)
+        linhas = [
+            f"• {colisao['area']} · {html.escape(colisao['nome'])} · "
+            + (f"pci_id {colisao['pci_id']}" if colisao['pci_id'] else "sem pci_id")
+            for colisao in colisoes[:LIMITE_COLISOES_NO_ALERTA]
+        ]
+        nao_listados = total - LIMITE_COLISOES_NO_ALERTA
+        if nao_listados > 0:
+            linhas.append(f"… e mais <b>{nao_listados}</b> não listados.")
+
+        if total == 1:
+            unidade, verbo = "concurso", "não foi gravado"
+        else:
+            unidade, verbo = "concursos", "não foram gravados"
+
+        self._alerta_uma_vez_por_dia(
+            "colisao_de_identidade",
+            f"🧩 <b>Colisão de identidade - {self.area_name}</b>\n\n"
+            f"<b>{total}</b> {unidade} <b>{verbo} nesta rodada</b>: na hora de "
+            f"escrever cada um, o banco recusou por duplicidade de identidade "
+            f"(área, nome e pci_id). É conflito de dado, não falha de disco. "
+            f"Cada um está no log do servidor como "
+            f"<code>COLISAO DE IDENTIDADE</code>, com o link.\n\n"
+            + "\n".join(linhas)
+            + "\n\n<i>Este aviso não se repete hoje.</i>",
+            por_area=True,
+        )
+
+    def _alertar_colisoes_da_rodada_interrompida(self) -> None:
+        """Avisa a colisao de uma rodada que morreu por excecao.
+
+        A colisao ja aconteceu quando a rodada morre: o banco recusou a escrita
+        e o log nomeado do R-86 ja saiu. Sem este aviso ela ficaria so nesse
+        log, que e o que o R-97 existe para impedir, e a linha afetada passaria
+        a rodada sem gravar sem ninguem saber.
+
+        Vem depois do alerta de excecao, que nao depende deste, e nunca
+        levanta: o `MultiAreaRunner` roda as areas em sequencia sem isolar uma
+        da outra, entao uma excecao aqui derrubaria as seguintes. Se o envio
+        falhar, a falha vai para o log, com as colisoes, em vez de silencio.
+        """
+        try:
+            self._alertar_colisoes_de_identidade()
+        except Exception as e:
+            self.logger.error(
+                f"❌ [{self.area_name}] o alerta de colisao de identidade nao saiu "
+                f"na rodada interrompida: {e}. As colisoes desta rodada estao no "
+                f"log do servidor, como COLISAO DE IDENTIDADE.",
+                exc_info=True,
+            )
 
     def _alerta_uma_vez_por_dia(self, tipo: str, mensagem: str, por_area: bool = True) -> None:
         """Envia a mensagem no maximo uma vez por dia, por area e por tipo.

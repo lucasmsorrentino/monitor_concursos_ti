@@ -1012,6 +1012,59 @@ class TestIdentidadePeloPciId:
         grafia = db.buscar_registro("IFSP")
         assert (grafia["id"], grafia["nome"], grafia["status"]) == (2, "IFSP", "grafia")
 
+    def test_so_a_recusa_por_unicidade_entra_na_lista_do_alerta(self, db, caplog):
+        """R-97: a lista do alerta so recebe a escrita recusada por unicidade.
+
+        Duas escritas falham com `sqlite3.IntegrityError`, as duas do SQLite
+        de verdade. A primeira bate na unicidade (o gatilho do outro
+        escritor); a segunda e um NOT NULL, que nao e unicidade nenhuma. O
+        log nomeado sai nas duas, como em todo erro de integridade; a lista
+        do alerta so na primeira, porque so ela e colisao de identidade.
+        """
+        db.conn.execute(
+            """
+            CREATE TRIGGER outro_escritor BEFORE INSERT ON editais
+            WHEN NEW.pci_id = '296001'
+            BEGIN
+                INSERT INTO editais (area, nome, status, pci_id, fonte)
+                VALUES (NEW.area, NEW.nome, 'gravado por outro processo', NEW.pci_id, 'pci_mcp');
+            END
+            """
+        )
+        db.conn.commit()
+
+        with caplog.at_level("ERROR", logger="DatabaseManager"):
+            id_colisao = db.atualizar_concurso(
+                "Prefeitura de Gaspar - SC", "concurso aberto",
+                "https://www.pciconcursos.com.br/noticias/concurso-296001",
+                fonte="pci_mcp", pci_id="296001",
+            )
+            id_sem_status = db.atualizar_concurso(
+                "Tribunal de Justiça de Santa Catarina", None, ""
+            )
+
+        assert (id_colisao, id_sem_status) == (0, 0)
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        log_da_colisao = [
+            m for m in erros
+            if "COLISAO DE IDENTIDADE nao resolvida na area TI: "
+            "nome='Prefeitura de Gaspar - SC' pci_id='296001'" in m
+        ]
+        log_do_not_null = [
+            m for m in erros
+            if "COLISAO DE IDENTIDADE nao resolvida na area TI: "
+            "nome='Tribunal de Justiça de Santa Catarina' pci_id=None" in m
+        ]
+        assert len(log_da_colisao) == 1
+        assert "UNIQUE constraint failed" in log_da_colisao[0]
+        assert len(log_do_not_null) == 1
+        assert "NOT NULL constraint failed" in log_do_not_null[0]
+
+        assert db.colisoes_de_identidade == [
+            {"area": "TI", "nome": "Prefeitura de Gaspar - SC", "pci_id": "296001"}
+        ]
+
 
 # ---------------------------------------------------------------------------
 # R-99: o nome novo so vence quando ninguem o ocupa, e nada se funde
