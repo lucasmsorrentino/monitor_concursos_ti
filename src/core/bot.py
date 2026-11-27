@@ -14,6 +14,7 @@ dados — dali pra frente (matriz de decisao, dedup, botoes) tudo e igual.
 """
 
 import html
+import json
 import logging
 import os
 from dataclasses import dataclass
@@ -51,6 +52,13 @@ LIMITE_ERRO_EXTRACAO = 0.20
 # Quantas linhas colididas o alerta de fim de rodada nomeia. As demais so
 # entram na contagem: a lista inteira esta no log do servidor, com o link.
 LIMITE_COLISOES_NO_ALERTA = 5
+
+# Freio de renotificacao (SPEC-003, R-95): quantos cards um mesmo concurso
+# (mesmo `id` do banco) pode receber por dia. Com identidade correta, um
+# concurso legitimo quase nunca passa de um; tres dao folga para avanco de fase
+# e mudanca de prazo no mesmo dia. E rede de seguranca, nao conserto: no limite
+# o card fica retido e sai um aviso, e a causa do laco fica para outro ticket.
+LIMITE_CARDS_POR_CONCURSO_DIA = 3
 
 # Marcadores de classe CSS que indicam conteudo lateral, nao o edital em si.
 # Blocos com essas classes sao descartados antes do filtro de palavras.
@@ -147,6 +155,19 @@ class ConcursoBot:
         # Quando nao e None, editais novos sao acumulados aqui em vez de
         # notificados um a um (primeira carga do PCI).
         self._coletor_carga: list[dict] | None = None
+        # Cards de concurso que a rodada reteve sem enviar (escrita que nao
+        # gravou, freio de renotificacao). So o log e o alerta falam deles; a
+        # conta serve para o fim da rodada nao mandar heartbeat de "nenhuma
+        # alteracao relevante".
+        self._cards_retidos = 0
+        # Freio de renotificacao (SPEC-003, R-95). Valor invalido na config cai
+        # no padrao: config quebrada nunca desliga o freio.
+        self.limite_cards_por_concurso_dia = self._limite_de_cards_do_dia(config)
+        # Cards entregues no dia `_dia_do_freio`, por `id` de concurso. O par
+        # e recarregado quando o dia muda, a cada consulta; ver
+        # `_cards_de_hoje`.
+        self._contador_do_freio: dict[int, int] = {}
+        self._dia_do_freio = ""
         self.db = DatabaseManager(area=self.area_slug)
         self.ai = IntelligenceUnit(
             model_name=config['ollama_model'],
@@ -178,10 +199,17 @@ class ConcursoBot:
                de HTML, que passam pelo filtro de palavras e pela extracao da
                ``IntelligenceUnit``; o PCI devolve dados ja estruturados.
             4. Matriz de decisao por concurso — ver ``_decidir_e_notificar``.
+               O card de NOVO ou de ATUALIZACAO sai por
+               ``_enviar_card_de_concurso``, que o retem quando a escrita nao
+               gravou (R-102) ou quando o concurso ja recebeu no dia o limite
+               de cards (R-95). Card retido devolve ``'skip'``: nao saiu, nao
+               entra na conta de enviados.
             5. Mensagem final: alerta se a varredura ficou cega ou se muitos
                blocos se perderam na extracao; caso contrario heartbeat. A
                cegueira por falta de materia-prima (0 blocos do Gran) so vale
                quando nem a pagina de cargo nem a porta do MCP estao ligadas.
+               Rodada que reteve algum card nao manda heartbeat: houve
+               concurso que nao chegou ao usuario.
             6. Alerta de colisao de identidade, se alguma escrita bateu na
                unicidade do banco — ver ``_alertar_colisoes_de_identidade``.
             7. Aviso por fonte doente, quando o agregado ficou quieto.
@@ -195,6 +223,9 @@ class ConcursoBot:
         ``_alertar_colisoes_da_rodada_interrompida``.
         """
         self.logger.info(f"🔍 Iniciando captura de novos editais para area [{self.area_name}]...")
+
+        # Retencao e da rodada que comeca, como o sinal de colisao abaixo.
+        self._cards_retidos = 0
 
         # O sinal de colisao de identidade e da rodada que comeca: nada vaza
         # da rodada anterior para o alerta do fim.
@@ -773,6 +804,15 @@ class ConcursoBot:
             )
             return False
 
+        # A rodada reteve card: houve concurso que nao chegou ao usuario, e o
+        # log (ou o aviso do freio) ja disse qual e por que. O heartbeat de
+        # "nenhuma alteracao relevante" negaria o que acabou de acontecer.
+        if self._cards_retidos:
+            self.logger.info(
+                f"🚫 Ciclo finalizado: {self._cards_retidos} card(s) retido(s); sem heartbeat."
+            )
+            return False
+
         if validos == 0:
             self.logger.info(
                 f"📭 Nenhum concurso de [{self.area_name}] entre os {total_blocos} blocos "
@@ -885,6 +925,12 @@ class ConcursoBot:
         identicas no mesmo dia — e uma area falhando faz TODAS as rodadas do
         dia repetirem, nao so a primeira.
 
+        O marcador do dia so e gravado depois de o Telegram aceitar a
+        mensagem (SPEC-003, R-103). Envio recusado nao grava, e a rodada
+        seguinte do mesmo dia tenta de novo, como em
+        :meth:`_enviar_resumo_semanal`. Gravar sem olhar o resultado fazia uma
+        recusa do Telegram apagar o alerta daquele dia inteiro em silencio.
+
         Args:
             por_area: ``False`` para problema da maquina, nao da area (ex.: login
                 da LLM). O primeiro bot da rodada avisa no proprio chat e os
@@ -908,7 +954,12 @@ class ConcursoBot:
         except OSError:
             pass  # marcador ilegivel nunca pode impedir o alerta
 
-        self._notificar(mensagem)
+        if not self._notificar(mensagem):
+            self.logger.warning(
+                f"Alerta {tipo!r} de [{self.area_name}] nao foi entregue; "
+                f"a proxima rodada tenta de novo."
+            )
+            return
 
         try:
             os.makedirs(LOG_DIR, exist_ok=True)
@@ -987,17 +1038,26 @@ class ConcursoBot:
                 exc_info=True,
             )
 
-    def _notificar(self, mensagem: str, id_interno: int | None = None) -> None:
-        """Envia (ou apenas registra, em dry-run) uma mensagem no Telegram."""
+    def _notificar(self, mensagem: str, id_interno: int | None = None) -> bool:
+        """Envia (ou apenas registra, em dry-run) uma mensagem no Telegram.
+
+        Returns:
+            ``True`` se o Telegram aceitou a mensagem. Em dry-run nada foi
+            enviado nem recusado, e devolve ``True``. ``False`` quando algum
+            chat nao recebeu (depois das retentativas do notifier) ou quando
+            o Telegram nao esta configurado: nos dois casos a rodada fica
+            marcada como ``falhou``.
+        """
         if self.dry_run:
             self.logger.info(f"[DRY-RUN] mensagem suprimida: {mensagem.splitlines()[0][:90]}")
-            return
+            return True
         if id_interno is not None:
             entregue = self.notifier.notificar_concurso(id_interno, mensagem)
         else:
             entregue = self.notifier.notificar(mensagem)
         if not entregue:
             self.falhou = True
+        return bool(entregue)
 
     def _decidir_e_notificar(self, dados: dict, url_indice: str = "") -> str:
         """Aplica a matriz de decisao para um concurso ja extraido.
@@ -1040,8 +1100,14 @@ class ConcursoBot:
                 - inativo (e nao 'seguindo') → atualiza silencioso
                 - caso contrario → notifica ATUALIZACAO
 
+        Card de concurso (SPEC-003, secao 3.4): as duas linhas que notificam
+        entregam o card a ``_enviar_card_de_concurso``, que o retem — e aqui
+        devolve ``'skip'`` — quando a escrita nao gravou (R-102) ou quando o
+        concurso ja recebeu no dia o limite de cards (R-95 e R-96).
+
         Returns:
-            'novo' | 'atualizado' | 'skip' — para contabilidade do ciclo.
+            'novo' | 'atualizado' | 'skip' — para contabilidade do ciclo. Card
+            retido tambem devolve 'skip': nao saiu, nao conta como enviado.
         """
         url_indice = url_indice or self.scraper.url
         nome_raw = dados.get('nome', 'Nome não identificado')
@@ -1164,7 +1230,8 @@ class ConcursoBot:
                 + (f"{html.escape(decisao.selo)}\n" if decisao and decisao.selo else "")
                 + f"\n🔗 <a href='{link}'>Clique aqui para ver os detalhes</a>"
             )
-            self._notificar(msg, id_interno=id_interno)
+            if not self._enviar_card_de_concurso(msg, id_interno, nome_raw, "NOVO"):
+                return "skip"
             self.logger.info(f"✅ {nome_raw} salvo no banco de dados (id={id_interno}).")
             return "novo"
 
@@ -1220,9 +1287,219 @@ class ConcursoBot:
             f"📝 <b>Status:</b> {status_esc}\n\n"
             f"🔗 <a href='{link}'>Clique aqui para ver os detalhes</a>"
         )
-        self._notificar(msg, id_interno=id_interno)
+        if not self._enviar_card_de_concurso(msg, id_interno, nome_raw, "ATUALIZACAO"):
+            return "skip"
         self.logger.info(f"✅ Banco de dados atualizado para {nome_raw}.")
         return "atualizado"
+
+    def _card_de_linha_nao_gravada(self, id_interno: int, nome: str, card: str) -> bool:
+        """Diz se o card de `nome` fica retido porque a escrita nao gravou.
+
+        O card de concurso carrega o `id` da linha nos botoes. Quando
+        ``atualizar_concurso`` devolve ``0``, a linha nao existe (ou nao foi
+        atualizada) e o card anunciaria um concurso que nao esta no banco,
+        com botoes apontando para um id que nao existe (SPEC-003, R-102). Ele
+        fica retido e a causa nao se perde: o erro nomeado ja saiu no log do
+        servidor (R-86) e, na colisao de identidade, no alerta do dia (R-97).
+
+        Em dry-run a escrita nem acontece e ``0`` e o combinado, nao falha:
+        nada muda la.
+
+        Args:
+            id_interno: o que a escrita devolveu.
+            nome: o nome do concurso, para o log.
+            card: ``"NOVO"`` ou ``"ATUALIZACAO"``, para o log.
+        """
+        if self.dry_run or id_interno > 0:
+            return False
+        self._cards_retidos += 1
+        self.logger.warning(
+            f"🚫 [NAO GRAVADO] {nome}: a escrita no banco nao gravou "
+            f"(id={id_interno}); o card de {card} nao saiu. A causa esta no "
+            f"log do servidor, logo acima."
+        )
+        return True
+
+    def _enviar_card_de_concurso(
+        self, mensagem: str, id_interno: int, nome: str, card: str
+    ) -> bool:
+        """Entrega o card de um concurso ja escrito, se ele pode sair.
+
+        Duas coisas seguram o card, e nenhuma o conta como notificacao:
+
+        - a escrita nao gravou (SPEC-003, R-102): ver
+          :meth:`_card_de_linha_nao_gravada`;
+        - o freio de renotificacao (R-95 e R-96): o concurso ja recebeu hoje
+          o limite de cards: ver :meth:`_reter_no_freio`.
+
+        So conta para o freio o card que o Telegram aceitou. O recusado nao
+        notificou ninguem: marca ``falhou`` (em ``_notificar``), o catch-up
+        tenta de novo, e o freio nao conta.
+
+        O corte e a contagem olham o mesmo instante: o dia do contador e
+        conferido na decisao, e o card aceito fica no dia em que ela foi
+        tomada, ainda que o envio termine depois da meia-noite. Rodada que
+        atravessa a meia-noite ja decide o card seguinte pelo dia novo
+        (:meth:`_cards_de_hoje`).
+
+        Em dry-run nada e consultado nem gravado: o card so entra no log,
+        como sempre.
+
+        Args:
+            mensagem: o texto do card.
+            id_interno: o `id` da linha, que vai nos botoes.
+            nome: o nome do concurso, para o log e o aviso.
+            card: ``"NOVO"`` ou ``"ATUALIZACAO"``, para o log.
+
+        Returns:
+            ``True`` se o card foi passado ao Telegram, aceito ou recusado;
+            ``False`` se ficou retido.
+        """
+        if self._card_de_linha_nao_gravada(id_interno, nome, card):
+            return False
+        if self.dry_run:
+            self._notificar(mensagem, id_interno=id_interno)
+            return True
+
+        contador, dia = self._cards_de_hoje()
+        ja_recebidos = contador.get(id_interno, 0)
+        if ja_recebidos >= self.limite_cards_por_concurso_dia:
+            self._reter_no_freio(id_interno, nome, ja_recebidos)
+            return False
+        if self._notificar(mensagem, id_interno=id_interno):
+            contador[id_interno] = ja_recebidos + 1
+            self._gravar_contador_do_freio(contador, dia)
+        return True
+
+    def _limite_de_cards_do_dia(self, config: dict) -> int:
+        """Limite de cards por concurso e por dia: o da config, ou o padrao.
+
+        Aceita numero inteiro, ou o texto de um (valor vem de variavel de
+        ambiente no modo legado). Zero, negativo, fracionario, booleano e
+        qualquer outra coisa caem em :data:`LIMITE_CARDS_POR_CONCURSO_DIA`,
+        com erro no log: config quebrada nunca desliga o freio.
+        """
+        bruto = config.get('limite_cards_por_concurso_dia')
+        if bruto is None:
+            return LIMITE_CARDS_POR_CONCURSO_DIA
+        try:
+            numero = float(bruto)
+            valido = not isinstance(bruto, bool) and numero.is_integer() and numero >= 1
+        except (TypeError, ValueError):
+            valido = False
+        if valido:
+            return int(numero)
+        self.logger.error(
+            f"limite_cards_por_concurso_dia invalido para [{self.area_name}]: "
+            f"{bruto!r}. Usando {LIMITE_CARDS_POR_CONCURSO_DIA}."
+        )
+        return LIMITE_CARDS_POR_CONCURSO_DIA
+
+    def _reter_no_freio(self, id_interno: int, nome: str, ja_recebidos: int) -> None:
+        """Segura o card de um concurso que ja recebeu o limite do dia.
+
+        O freio suspende e avisa; nunca apaga (SPEC-003, R-95). O aviso nomeia
+        o concurso e diz quantos cards ele recebeu, e sai uma vez por dia por
+        concurso, pelo mesmo marcador dos outros alertas
+        (:meth:`_alerta_uma_vez_por_dia`). Nao marca ``falhou``: retry nao
+        conserta laco de notificacao, e marcar faria o catch-up repetir a
+        rodada inteira a cada hora.
+        """
+        limite = self.limite_cards_por_concurso_dia
+        self._cards_retidos += 1
+        self.logger.warning(
+            f"🛑 [FREIO] {nome}: {ja_recebidos} cards hoje, o limite do dia "
+            f"({limite}); card retido."
+        )
+        self._alerta_uma_vez_por_dia(
+            f"freio_{id_interno}",
+            f"🛑 <b>Freio de notificação - {self.area_name}</b>\n\n"
+            f"O concurso <b>{html.escape(nome)}</b> recebeu <b>{ja_recebidos}</b> "
+            f"cards hoje e tentou receber mais um. O limite é de <b>{limite}</b> por "
+            f"concurso por dia: os próximos cards dele ficam retidos até amanhã.\n\n"
+            f"<i>Pode ser mudança legítima, como fase que avançou ou prazo novo. "
+            f"Se não for, algo está fazendo o mesmo concurso se repetir. Este aviso "
+            f"não se repete hoje.</i>",
+        )
+
+    def _marcador_do_freio(self) -> str:
+        """Caminho do contador do freio, ao lado dos marcadores de alerta."""
+        return os.path.join(LOG_DIR, f".freio_{self.area_slug}")
+
+    def _cards_de_hoje(self) -> tuple[dict[int, int], str]:
+        """Cards entregues hoje, por `id` de concurso: o contador do freio, e
+        o dia a que ele se refere.
+
+        Confere o relogio a cada consulta, como os marcadores de alerta fazem
+        no momento do envio, e so le o marcador quando o dia muda. Rodada que
+        atravessa a meia-noite (o catch-up comeca a cada hora, existe o das
+        23h5x) passa ao contador do dia novo, que comeca do zero, em vez de
+        seguir contando no dia velho e prender um concurso que ainda nao
+        recebeu card nenhum hoje.
+
+        Cada decisao de card consulta uma vez so e usa o par devolvido ate o
+        fim: o corte e a gravacao olham o mesmo instante. Se a meia-noite
+        cair no meio de um envio, o card fica no dia em que foi decidido.
+
+        Returns:
+            O contador do dia e o dia, no formato dos marcadores de alerta.
+        """
+        hoje = date.today().isoformat()
+        if hoje != self._dia_do_freio:
+            self._dia_do_freio = hoje
+            self._contador_do_freio = self._ler_contador_do_freio(hoje)
+        return self._contador_do_freio, hoje
+
+    def _ler_contador_do_freio(self, hoje: str) -> dict[int, int]:
+        """Contagem do marcador, se for do dia `hoje`. Senao, comeca do zero.
+
+        Arquivo ausente, de outro dia ou ilegivel vira contagem vazia, com
+        aviso no log quando ha algo errado: marcador quebrado nunca pode
+        segurar card (fail-open).
+        """
+        try:
+            with open(self._marcador_do_freio(), encoding="utf-8") as f:
+                estado = json.load(f)
+            if estado.get("dia") != hoje:
+                return {}
+            return {int(id_): int(n) for id_, n in estado["cards"].items()}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            self.logger.warning(
+                f"⚠️ Contador do freio de [{self.area_name}] ilegivel ({e}); "
+                f"comecando do zero."
+            )
+            return {}
+
+    def _gravar_contador_do_freio(self, contador: dict[int, int], dia: str) -> None:
+        """Grava o contador do freio do dia `dia`, tal como a decisao o viu.
+
+        Recebe o par de :meth:`_cards_de_hoje` em vez de consulta-lo de novo:
+        no marcador vai o estado em que o corte foi decidido, mesmo que o
+        relogio tenha virado durante o envio.
+
+        A troca e atomica, como em `memoria_json.salvar`: rodada interrompida
+        no meio da escrita nao deixa um arquivo pela metade. Falha ao gravar e
+        logada e nao para a rodada: nesta rodada o freio segue contando em
+        memoria, e na proxima vale o que estava gravado.
+        """
+        estado = {
+            "dia": dia,
+            "cards": {str(id_): n for id_, n in contador.items()},
+        }
+        caminho = self._marcador_do_freio()
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            with open(f"{caminho}.tmp", "w", encoding="utf-8") as f:
+                json.dump(estado, f)
+            os.replace(f"{caminho}.tmp", caminho)
+        except OSError as e:
+            self.logger.warning(
+                f"⚠️ Não consegui gravar o contador do freio de [{self.area_name}]: "
+                f"{e}. Nesta rodada o freio segue contando; na próxima vale o que "
+                f"estava gravado."
+            )
 
     def _avaliar_elegibilidade(
         self, dados: dict, nome: str, registro: dict | None

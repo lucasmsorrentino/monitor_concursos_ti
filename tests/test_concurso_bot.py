@@ -7,12 +7,14 @@ de decisao por bloco.
 import logging
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from src.core.bot import ConcursoBot
 from src.database.manager import DatabaseManager as BancoReal
 from src.intelligence.langchain_unit import IntelligenceUnit
+from src.notifiers.telegram import TelegramNotifier
 from src.scrapers.pci_mcp_scraper import URL_SERVIDOR
 from src.utils import saude_fontes
 
@@ -84,6 +86,24 @@ def _dublar_o_dia(mocker, dia: date) -> None:
             return cls(dia.year, dia.month, dia.day)
 
     mocker.patch("src.core.bot.date", _Data)
+
+
+def _relogio_da_rodada(mocker, dia: date):
+    """Como `_dublar_o_dia`, mas com o dia ajustavel no meio da rodada.
+
+    Devolve um objeto cujo atributo `dia` e o que `date.today()` responde.
+    Mudar ele no meio de uma chamada a `executar()` simula a rodada que
+    comeca antes da meia-noite e termina depois.
+    """
+    relogio = SimpleNamespace(dia=dia)
+
+    class _Data(date):
+        @classmethod
+        def today(cls):
+            return cls(relogio.dia.year, relogio.dia.month, relogio.dia.day)
+
+    mocker.patch("src.core.bot.date", _Data)
+    return relogio
 
 
 class TestKeywordPreFilter:
@@ -1552,6 +1572,11 @@ class TestPrimeiraCargaPci:
         mock_deps["scraper"].capturar_concursos.return_value = []
         mock_deps["db"].contar_por_fonte.return_value = 0
         mock_deps["db"].buscar_registro.return_value = None
+        # Cada edital entra como linha propria, com id proprio, como devolve o
+        # INSERT do banco real. Um id so para os quatro seria um mesmo
+        # concurso recebendo quatro cards, e o freio de renotificacao o segura.
+        ids = iter(range(101, 105))
+        mock_deps["db"].atualizar_concurso.side_effect = lambda *_, **__: next(ids)
         mock_deps["notifier"].notificar_concurso.return_value = True
 
         bot = ConcursoBot(self._config_pci(base_config, "individual"))
@@ -2819,3 +2844,704 @@ class TestResumoSemanal:
 
         # 2026-11-23 menos 7 dias = 2026-11-16 (calculado a mao).
         mock_deps["db"].listar_filtrados.assert_called_once_with("2026-11-16 14:30:45")
+
+
+# ---------------------------------------------------------------------------
+# Freio de renotificacao (SPEC-003, secao 3.4: R-95, R-96 e R-102)
+# ---------------------------------------------------------------------------
+
+# Um dos orgaos de 25/11/2026. O IFSP recebeu 24 cards no dia, dois por rodada.
+IFSP = "IFSP - Instituto Federal de São Paulo - SP"
+UNESP = "UNESP - Universidade Estadual Paulista - SP"
+
+# Primeira linha do aviso do freio, como o usuario le no Telegram.
+TITULO_DO_FREIO = "Freio de notificação"
+
+
+def _concurso_em_laco(nome: str, id_: int) -> dict:
+    """Um concurso preso no laco de 25/11/2026: dois editais numa linha so.
+
+    A linha do banco guarda um prazo e a fonte traz outro, com a fase mais
+    avancada: e transicao real, e sai card. Como o duble do banco devolve
+    sempre a mesma linha, toda rodada ve a mesma transicao de novo.
+    """
+    return {
+        "bloco": f"<h3>{nome}</h3>",
+        "item": {
+            "ignorar": False,
+            "nome": nome,
+            "status": "Inscrições abertas",
+            "link": f"https://example.com/{id_}",
+            "data_fim_inscricao": "2099-12-31",
+            "data_referencia": None,
+            "fase": "inscricoes_abertas",
+        },
+        "linha": {
+            "id": id_,
+            "nome": nome,
+            "fase": "edital_publicado",
+            "data_fim_inscricao": "2099-12-30",
+            "estado_usuario": "ativo",
+        },
+    }
+
+
+IFSP_EM_LACO = _concurso_em_laco(IFSP, 7)
+UNESP_EM_LACO = _concurso_em_laco(UNESP, 9)
+
+# O card de ATUALIZACAO de sempre, escrito a mao a partir do texto do bot.
+CARD_DO_IFSP = (
+    "<b>🔔 ATUALIZAÇÃO - Tecnologia: IFSP - Instituto Federal de São Paulo - SP</b>\n\n"
+    "📈 <b>Edital publicado → Inscrições abertas</b>\n"
+    "📅 <b>Inscrições até:</b> 2099-12-31\n\n"
+    "📝 <b>Status:</b> Inscrições abertas\n\n"
+    "🔗 <a href='https://example.com/7'>Clique aqui para ver os detalhes</a>"
+)
+
+
+def _montar_laco(mock_deps, base_config, *concursos):
+    """Rodada pelo blog do Gran, lida pela LLM dublada, com `concursos`.
+
+    O duble do banco responde pelo nome do concurso, entao cada concurso
+    de `concursos` (saida de `_concurso_em_laco`) cai sempre na sua linha.
+    """
+    por_bloco = {c["bloco"]: c["item"] for c in concursos}
+    por_nome = {c["item"]["nome"]: c["linha"] for c in concursos}
+    mock_deps["scraper"].capturar_concursos.return_value = list(por_bloco)
+    mock_deps["ai"].extrair_dados.side_effect = por_bloco.__getitem__
+    mock_deps["db"].buscar_registro.side_effect = lambda nome, **_: por_nome[nome]
+    mock_deps["db"].atualizar_concurso.side_effect = (
+        lambda nome, *_, **__: por_nome[nome]["id"]
+    )
+    mock_deps["notifier"].notificar.return_value = True
+    mock_deps["notifier"].notificar_concurso.return_value = True
+
+
+def _cards(mock_deps) -> list[tuple]:
+    """`(id, mensagem)` de cada card de concurso que saiu."""
+    return [c.args for c in mock_deps["notifier"].notificar_concurso.call_args_list]
+
+
+def _rodar(base_config, rodadas: int) -> None:
+    """Uma rodada por `ConcursoBot`, como o cron faz: uma por processo.
+
+    A contagem do freio tem de sobreviver de uma a outra, entao cada rodada
+    e um bot novo, sobre os mesmos dubles.
+    """
+    for _ in range(rodadas):
+        ConcursoBot(base_config).executar()
+
+
+def _alertas_de_freio(mock_deps) -> list[str]:
+    return [
+        c.args[0] for c in mock_deps["notifier"].notificar.call_args_list
+        if TITULO_DO_FREIO in c.args[0]
+    ]
+
+
+def _logs_do_freio(caplog) -> list[str]:
+    """A linha de log de cada card retido pelo freio, na ordem."""
+    return [r.getMessage() for r in caplog.records if "[FREIO]" in r.getMessage()]
+
+
+def _banco_de_verdade(mocker, tmp_path) -> str:
+    """Tira o duble do banco: o manager real, em arquivo proprio.
+
+    So o manager real falha a escrita por causa propria (unicidade, disco) e
+    loga essa causa. Devolve o caminho do banco, ja com o schema.
+    """
+    caminho = str(tmp_path / "concursos.db")
+    mocker.patch(
+        "src.core.bot.DatabaseManager",
+        side_effect=lambda area: BancoReal(area=area, db_path=caminho),
+    )
+    BancoReal(area="TI", db_path=caminho).fechar_conexao()
+    return caminho
+
+
+class TestCardDeLinhaNaoGravada:
+    """R-102: card de concurso cuja escrita no banco nao gravou nao sai.
+
+    Ate aqui o card de NOVO ou de ATUALIZACAO saia mesmo quando
+    `atualizar_concurso` devolvia `0`: anunciava um concurso que nao esta no
+    banco, com botoes para um id que nao existe, e repetia a cada rodada
+    enquanto a causa persistisse. Suprimir o card nao cria silencio: a causa
+    continua no log do banco e, na colisao de identidade, no alerta do dia.
+    """
+
+    def test_card_de_linha_que_nao_gravou_nao_sai(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """A escrita bateu na unicidade e devolveu 0: o card de NOVO nao sai."""
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        _outro_escritor(_banco_de_verdade(mocker, tmp_path))
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert _cards(mock_deps) == []
+        # A causa nao some com o card: o log nomeado do banco...
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any("COLISAO DE IDENTIDADE nao resolvida na area TI" in m for m in erros)
+        # ... e o alerta do dia (R-97), que e a unica mensagem da rodada: com
+        # um card retido nao cabe heartbeat de "nenhuma alteracao relevante".
+        avisos = [c.args[0] for c in mock_deps["notifier"].notificar.call_args_list]
+        assert len(avisos) == 1
+        assert CAUSA_DA_COLISAO in avisos[0]
+
+    def test_card_cuja_escrita_o_banco_recusou_nao_sai(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Vale para toda escrita que nao gravou, nao so para a colisao.
+
+        O banco so de leitura, como num disco com problema: a escrita devolve
+        0 por erro generico. O card nao sai, e o erro do banco segue no log.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        _banco_de_verdade(mocker, tmp_path)
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.db.conn.execute("PRAGMA query_only = ON")
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert _cards(mock_deps) == []
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any("erro ao salvar dados no banco" in m.lower() for m in erros)
+        # Houve concurso que nao chegou ao usuario: a rodada nao diz que nao
+        # achou nada relevante.
+        mock_deps["notifier"].notificar.assert_not_called()
+
+
+class TestFreioDeRenotificacao:
+    """Rede de seguranca contra laco de notificacao (R-95 e R-96).
+
+    Em 25/11/2026 um mesmo concurso recebeu 24 cards no dia, e ninguem percebeu
+    por treze horas. O freio conta os cards por `id` do banco e por dia; no
+    limite ele suspende o card e avisa uma unica vez. Nao apaga nada: a causa
+    do laco e assunto de outro ticket.
+    """
+
+    _hoje = staticmethod(_dublar_o_dia)
+
+    def test_concurso_para_de_notificar_depois_do_limite_do_dia(
+        self, mock_deps, base_config
+    ):
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=5)
+
+        # Padrao conservador: 3 cards por concurso e por dia (SPEC-003, secao 4, item 3).
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+
+    def test_dois_cards_do_mesmo_concurso_na_mesma_rodada_contam(
+        self, mock_deps, base_config
+    ):
+        """O laco de 25/11 dava dois cards por rodada: a contagem e por card.
+
+        Contar por rodada deixaria passar seis cards antes de travar.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        # Dois blocos da pagina, dois editais do mesmo orgao, uma linha no banco.
+        mock_deps["scraper"].capturar_concursos.return_value = [
+            f"<h3>{IFSP}</h3>", f"<h3>{IFSP} (retificação)</h3>",
+        ]
+        mock_deps["ai"].extrair_dados.side_effect = None
+        mock_deps["ai"].extrair_dados.return_value = IFSP_EM_LACO["item"]
+
+        _rodar(base_config, rodadas=3)
+
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+        assert len(_alertas_de_freio(mock_deps)) == 1
+
+    def test_freio_dispara_um_alerta_so_com_o_nome_e_a_contagem(
+        self, mock_deps, base_config
+    ):
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=6)    # tres passam; tres ficam retidos
+
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert f"<b>{IFSP}</b>" in alertas[0]
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+    def test_freio_conta_por_id_e_nao_por_area(self, mock_deps, base_config):
+        base_config["limite_cards_por_concurso_dia"] = 2
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO, UNESP_EM_LACO)
+        # Tres rodadas so do IFSP (o limite e 2); depois tres so do UNESP.
+        mock_deps["scraper"].capturar_concursos.side_effect = (
+            [[IFSP_EM_LACO["bloco"]]] * 3 + [[UNESP_EM_LACO["bloco"]]] * 3
+        )
+
+        _rodar(base_config, rodadas=6)
+
+        # O UNESP comeca do zero: o freio de um nao cala o outro, na mesma area.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 9, 9]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 2
+        assert f"<b>{IFSP}</b>" in alertas[0] and UNESP not in alertas[0]
+        assert f"<b>{UNESP}</b>" in alertas[1] and IFSP not in alertas[1]
+
+    def test_concurso_dentro_do_limite_notifica_como_hoje(self, mock_deps, base_config):
+        """Guarda: abaixo do limite o card sai igual, e nada mais acontece."""
+        base_config["limite_cards_por_concurso_dia"] = 3
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=2)
+
+        assert _cards(mock_deps) == [(7, CARD_DO_IFSP), (7, CARD_DO_IFSP)]
+        assert _alertas_de_freio(mock_deps) == []
+
+    def test_contagem_do_freio_vira_o_dia(self, mock_deps, base_config, mocker):
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        self._hoje(mocker, date(2026, 11, 25))
+        _rodar(base_config, rodadas=4)
+        self._hoje(mocker, date(2026, 11, 26))
+        _rodar(base_config, rodadas=4)
+
+        # Dia novo, contagem zerada, como os marcadores de alerta: tres cards e
+        # um aviso em cada dia.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
+        assert len(_alertas_de_freio(mock_deps)) == 2
+
+    def _extracao_termina_nos_dias(self, mocker, mock_deps, *dias: date):
+        """Uma rodada com um bloco por dia de `dias`, todos do IFSP.
+
+        A extracao de cada bloco termina no dia indicado, e o relogio dublado
+        e levado ate ali: e a rodada que comeca antes da meia-noite e a
+        atravessa entre um bloco e outro. Devolve o relogio, para mudar o dia
+        entre uma rodada e outra.
+        """
+        relogio = _relogio_da_rodada(mocker, dias[0])
+        fim_de_cada_extracao = iter(dias)
+        mock_deps["scraper"].capturar_concursos.return_value = (
+            [IFSP_EM_LACO["bloco"]] * len(dias)
+        )
+
+        def extrair(_bloco):
+            relogio.dia = next(fim_de_cada_extracao)
+            return IFSP_EM_LACO["item"]
+
+        mock_deps["ai"].extrair_dados.side_effect = extrair
+        return relogio
+
+    def _envio_termina_nos_dias(self, mock_deps, relogio, *dias: date):
+        """Cada envio de card e aceito e termina no dia indicado."""
+        fim_de_cada_envio = iter(dias)
+
+        def enviar(_id, _mensagem):
+            relogio.dia = next(fim_de_cada_envio)
+            return True
+
+        mock_deps["notifier"].notificar_concurso.side_effect = enviar
+
+    def test_rodada_que_atravessa_a_meia_noite_conta_o_card_no_dia_novo(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O dia do freio e o de cada card, nao o do comeco da rodada.
+
+        O catch-up roda de hora em hora, entao existe rodada que comeca as
+        23h5x. Se ela atravessa a meia-noite, o concurso que ja recebeu o
+        limite ontem ficaria retido hoje, dia em que ele ainda nao recebeu
+        card nenhum: o contrario do que o freio existe para fazer.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        self._extracao_termina_nos_dias(
+            mocker, mock_deps,
+            date(2026, 11, 25), date(2026, 11, 25), date(2026, 11, 25),
+            date(2026, 11, 26),
+        )
+
+        with caplog.at_level("WARNING", logger="ConcursoBot"):
+            ConcursoBot(base_config).executar()
+
+        # Tres cards no dia 25 e um no dia 26, que comeca do zero: sem freio.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7]
+        assert _alertas_de_freio(mock_deps) == []
+        assert _logs_do_freio(caplog) == []
+
+    def test_card_depois_da_meia_noite_e_contado_e_gravado_no_dia_novo(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O card que sai depois da virada e do dia novo, na conta e no marcador.
+
+        Seguir contando no dia velho faria o aviso somar os dois dias e
+        gravaria os cards de hoje sob ontem: a rodada seguinte, ja no dia
+        novo, nao encontraria a contagem de hoje.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        relogio = self._extracao_termina_nos_dias(
+            mocker, mock_deps,
+            date(2026, 11, 25), date(2026, 11, 25),
+            date(2026, 11, 26), date(2026, 11, 26),
+            date(2026, 11, 26), date(2026, 11, 26),
+        )
+
+        with caplog.at_level("WARNING", logger="ConcursoBot"):
+            ConcursoBot(base_config).executar()
+
+        # Dois no dia 25 e tres no dia 26; o sexto bloco e o quarto do dia 26.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7]
+        # O log e o aviso falam do dia de agora: tres, e nao os cinco da rodada.
+        assert _logs_do_freio(caplog) == [
+            f"🛑 [FREIO] {IFSP}: 3 cards hoje, o limite do dia (3); card retido."
+        ]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+        # Os tres do dia 26 estao gravados no dia 26: a rodada seguinte, ainda
+        # no dia 26, encontra o concurso no limite e nao repete o aviso...
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        _rodar(base_config, rodadas=1)
+        assert len(_cards(mock_deps)) == 5
+        assert len(_alertas_de_freio(mock_deps)) == 1
+
+        # ... e no dia 27 ele comeca do zero.
+        relogio.dia = date(2026, 11, 27)
+        _rodar(base_config, rodadas=1)
+        assert len(_cards(mock_deps)) == 6
+
+    def test_meia_noite_no_meio_do_envio_deixa_o_card_no_dia_em_que_foi_decidido(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O corte e a gravacao de um card olham o mesmo instante.
+
+        O freio deixou o terceiro card do dia 25 passar olhando a conta do
+        dia 25. Se o envio dele termina depois da meia-noite, ele continua
+        do dia 25: grava-lo no dia 26 faria o aviso dizer que o concurso
+        recebeu tres cards hoje tendo recebido um, e o prenderia o dia inteiro.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        relogio = self._extracao_termina_nos_dias(
+            mocker, mock_deps,
+            date(2026, 11, 25), date(2026, 11, 25), date(2026, 11, 25),
+            date(2026, 11, 26), date(2026, 11, 26),
+            date(2026, 11, 26), date(2026, 11, 26),
+        )
+        # O envio do terceiro card comeca antes da meia-noite e termina depois.
+        self._envio_termina_nos_dias(
+            mock_deps, relogio,
+            date(2026, 11, 25), date(2026, 11, 25), date(2026, 11, 26),
+            date(2026, 11, 26), date(2026, 11, 26), date(2026, 11, 26),
+        )
+
+        with caplog.at_level("WARNING", logger="ConcursoBot"):
+            ConcursoBot(base_config).executar()
+
+        # O card que atravessou a meia-noite e do dia 25. O dia 26 comeca do
+        # zero: recebe tres, e so o quarto dele fica retido.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
+        assert _logs_do_freio(caplog) == [
+            f"🛑 [FREIO] {IFSP}: 3 cards hoje, o limite do dia (3); card retido."
+        ]
+
+    @pytest.mark.parametrize("invalido", [0, -1, 2.5, True, "muitos", "", None, [3]])
+    def test_limite_invalido_na_config_cai_no_padrao(
+        self, mock_deps, base_config, invalido
+    ):
+        base_config["limite_cards_por_concurso_dia"] = invalido
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=5)
+
+        # Config quebrada nunca desliga o freio: cai no padrao conservador.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+
+    @pytest.mark.parametrize("caminho", ["novo", "atualizacao"])
+    def test_card_suprimido_nao_conta_no_freio(
+        self, mock_deps, base_config, caminho
+    ):
+        """R-102 com R-95: card que nao saiu nao notificou ninguem, nao conta.
+
+        Tres rodadas com a escrita falhando, e o card retido. Se o freio
+        contasse esses cards, ele travaria na primeira rodada boa e o aviso
+        mentiria, dizendo que tres cards tinham saido.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        if caminho == "novo":
+            mock_deps["db"].buscar_registro.side_effect = None
+            mock_deps["db"].buscar_registro.return_value = None
+        mock_deps["db"].atualizar_concurso.side_effect = None
+        mock_deps["db"].atualizar_concurso.return_value = 0
+
+        _rodar(base_config, rodadas=3)
+        assert _cards(mock_deps) == []
+
+        mock_deps["db"].atualizar_concurso.return_value = 7
+        _rodar(base_config, rodadas=4)
+
+        # Os tres cards que saem cabem no limite; o quarto fica retido, e o
+        # aviso diz a verdade: tres sairam.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+    def test_card_que_o_telegram_recusou_nao_conta_no_freio(
+        self, mock_deps, base_config
+    ):
+        """So conta o card que chegou.
+
+        Telegram fora por algumas rodadas nao pode ligar o freio: ninguem
+        recebeu nada, e o aviso do freio tambem nao sairia, com o Telegram
+        ainda fora. Nao entregue, nao conta, e a rodada seguinte tenta de novo.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        mock_deps["notifier"].notificar_concurso.return_value = False
+        _rodar(base_config, rodadas=3)      # o Telegram recusa os tres primeiros
+        mock_deps["notifier"].notificar_concurso.return_value = True
+        _rodar(base_config, rodadas=4)      # tres chegam; o quarto fica retido
+
+        # Tres tentativas recusadas e tres cards entregues: so os tres contam.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+
+# ---------------------------------------------------------------------------
+# Alerta que nao foi entregue nao conta como entregue (SPEC-003, secao 3.4: R-103)
+# ---------------------------------------------------------------------------
+#
+# Todo alerta do bot sai por `_alerta_uma_vez_por_dia`, que gravava o marcador
+# do dia logo depois de chamar o envio, sem olhar o resultado: uma recusa do
+# Telegram apagava o alerta daquele dia inteiro, em silencio. O marcador so
+# pode ser gravado depois de o envio dar certo.
+#
+# Oraculo: o que chega ao Telegram, contado do lado de la por um duble da
+# fronteira; relogio dublado, para o "mesmo dia" ser um dia de verdade.
+
+# O dia do laco de 25/11/2026 e o seguinte.
+DIA_DO_LACO = date(2026, 11, 25)
+DIA_DEPOIS_DO_LACO = date(2026, 11, 26)
+
+
+class TelegramDuble:
+    """Duble da fronteira do Telegram, do lado de la.
+
+    Recusa as primeiras `recusas` tentativas do alerta (zero: entrega tudo);
+    o que nao e o alerta em questao passa na hora. Conta o que o bot tentou
+    mandar e o que chegou: tentativa recusada nao chegou a ninguem.
+    """
+
+    def __init__(self, alerta: str, recusas: int = 0):
+        self.alerta = alerta
+        self.recusas = recusas
+        self.tentativas = 0
+        self.entregues = 0
+
+    def __call__(self, mensagem: str, *_, **__) -> bool:
+        if self.alerta not in mensagem:
+            return True
+        self.tentativas += 1
+        if self.recusas > 0:
+            self.recusas -= 1
+            return False
+        self.entregues += 1
+        return True
+
+
+def _rodada_sem_novidade(mock_deps) -> None:
+    """Rodada quieta: a pagina traz um concurso ja conhecido, que nao gera card."""
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>b</h3>"]
+    mock_deps["ai"].extrair_dados.return_value = {
+        "ignorar": False, "nome": "Orgao", "status": "s",
+        "link": "https://example.com/x", "fase": "previsto",
+        "data_fim_inscricao": None, "data_referencia": None,
+    }
+    mock_deps["db"].buscar_registro.return_value = {
+        "id": 1, "fase": "previsto", "estado_usuario": "ativo",
+        "data_fim_inscricao": None, "nome": "Orgao",
+    }
+
+
+def _heartbeat(mock_deps, base_config, mocker) -> None:
+    """Rodada quieta de verdade: nada novo, e o heartbeat de sempre no fim."""
+    _rodada_sem_novidade(mock_deps)
+
+
+def _varredura_cega(mock_deps, base_config, mocker) -> None:
+    """A pagina nao devolve bloco nenhum e nao ha outra porta ligada."""
+    mock_deps["scraper"].capturar_concursos.return_value = []
+
+
+def _varredura_incompleta(mock_deps, base_config, mocker) -> None:
+    """A LLM perde a pagina inteira na extracao."""
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>bloco</h3>"] * 10
+    mock_deps["ai"].extrair_dados.return_value = {"ignorar": True, "erro": True}
+
+
+def _rodada_que_morre(mock_deps, base_config, mocker) -> None:
+    mock_deps["scraper"].capturar_concursos.side_effect = RuntimeError("site fora")
+
+
+def _credencial_da_llm(mock_deps, base_config, mocker) -> None:
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>a</h3>", "<h3>b</h3>"]
+    mock_deps["ai"].extrair_dados.return_value = {"ignorar": True, "erro": True}
+    mock_deps["ai"].falha_autenticacao = "claude -p sem autenticacao: OAuth expirado"
+
+
+def _cota_da_llm(mock_deps, base_config, mocker) -> None:
+    mock_deps["scraper"].capturar_concursos.return_value = ["<h3>a</h3>", "<h3>b</h3>"]
+    mock_deps["ai"].extrair_dados.return_value = {"ignorar": True, "erro": True}
+    mock_deps["ai"].cota_volta_em = datetime(2026, 11, 26, 8, 11, 28)
+
+
+def _fonte_parada(mock_deps, base_config, mocker) -> None:
+    """O agregado parece um dia normal, mas o Gran esta congelado ha 89 dias."""
+    _rodada_sem_novidade(mock_deps)
+    mocker.patch(
+        "src.core.bot.saude_fontes.avaliar",
+        return_value=saude_fontes.Diagnostico("gran", 45, 89, vazia=False, parada=True),
+    )
+
+
+def _colisao_de_identidade(mock_deps, base_config, mocker) -> None:
+    """O banco acusa, em toda rodada, uma escrita que bateu na unicidade."""
+    _rodada_sem_novidade(mock_deps)
+    mock_deps["db"].colisoes_de_identidade = [
+        {"area": "TI", "nome": "Prefeitura de Gaspar - SC", "pci_id": "296001"},
+    ]
+
+
+def _freio_de_renotificacao(mock_deps, base_config, mocker) -> None:
+    """O IFSP preso no laco de 25/11/2026: o quarto card do dia fica retido."""
+    _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+
+# Um caso por chamada do `_alerta_uma_vez_por_dia`: a causa que provoca o
+# alerta, um trecho do texto que o usuario le e quantas rodadas a causa leva
+# para o alerta ser tentado pela primeira vez. Nos alertas do R-103 a causa
+# esta la desde a primeira rodada; no freio, tres cards passam antes de o
+# quarto ficar retido.
+ALERTAS_QUE_NAO_SE_REPETEM_NO_DIA = [
+    pytest.param(_varredura_cega, "Não consegui extrair nenhum concurso", 1,
+                 id="varredura_cega"),
+    pytest.param(_varredura_incompleta, "Varredura incompleta", 1,
+                 id="varredura_incompleta"),
+    pytest.param(_rodada_que_morre, "Falha na varredura", 1, id="excecao"),
+    pytest.param(_credencial_da_llm, "IA sem acesso", 1, id="credencial"),
+    pytest.param(_cota_da_llm, "Cota da IA esgotada", 1, id="cota"),
+    pytest.param(_fonte_parada, "Fonte parada", 1, id="fonte_doente"),
+    pytest.param(_colisao_de_identidade, "Colisão de identidade", 1,
+                 id="colisao_de_identidade"),
+    pytest.param(_heartbeat, "Varredura Concluída", 1, id="heartbeat"),
+    pytest.param(_freio_de_renotificacao, TITULO_DO_FREIO, 4, id="freio"),
+]
+
+
+class TestAlertaNaoEntregueNaoContaComoEntregue:
+    """R-103: o marcador de "uma vez por dia" so e gravado depois da entrega.
+
+    Ate aqui o marcador era gravado logo depois da chamada de envio, sem olhar
+    o resultado. Uma recusa do Telegram apagava o alerta daquele dia inteiro,
+    e aviso que pode se perder e silencio: um freio cujo aviso nao chegou
+    trava os cards sem ninguem saber por que.
+    """
+
+    _hoje = staticmethod(_dublar_o_dia)
+
+    @pytest.mark.parametrize(
+        "provocar, trecho, rodadas_ate_o_alerta", ALERTAS_QUE_NAO_SE_REPETEM_NO_DIA
+    )
+    def test_alerta_recusado_pelo_telegram_tenta_de_novo_na_rodada_seguinte(
+        self, mock_deps, base_config, mocker, provocar, trecho, rodadas_ate_o_alerta
+    ):
+        """Primeiro envio recusado; a rodada seguinte do mesmo dia entrega."""
+        provocar(mock_deps, base_config, mocker)
+        telegram = TelegramDuble(trecho, recusas=1)
+        mock_deps["notifier"].notificar.side_effect = telegram
+        self._hoje(mocker, DIA_DO_LACO)
+
+        # O Telegram recusa a primeira tentativa do alerta.
+        _rodar(base_config, rodadas=rodadas_ate_o_alerta)
+        assert (telegram.tentativas, telegram.entregues) == (1, 0)
+
+        # Nao entregue, nao marca: a rodada seguinte, no mesmo dia, tenta de
+        # novo, e agora entrega.
+        _rodar(base_config, rodadas=1)
+        assert (telegram.tentativas, telegram.entregues) == (2, 1)
+
+        # So entao, com o alerta entregue, ele para de repetir.
+        _rodar(base_config, rodadas=2)
+        assert (telegram.tentativas, telegram.entregues) == (2, 1)
+
+    @pytest.mark.parametrize(
+        "provocar, trecho, rodadas_ate_o_alerta", ALERTAS_QUE_NAO_SE_REPETEM_NO_DIA
+    )
+    def test_alerta_entregue_nao_repete_no_mesmo_dia(
+        self, mock_deps, base_config, mocker, provocar, trecho, rodadas_ate_o_alerta
+    ):
+        """Guarda: quando o envio da certo, o comportamento e o de sempre.
+
+        Um alerta por dia enquanto a causa persiste, e de novo no dia seguinte.
+        """
+        provocar(mock_deps, base_config, mocker)
+        telegram = TelegramDuble(trecho)
+        mock_deps["notifier"].notificar.side_effect = telegram
+
+        self._hoje(mocker, DIA_DO_LACO)
+        _rodar(base_config, rodadas=rodadas_ate_o_alerta + 2)
+        assert (telegram.tentativas, telegram.entregues) == (1, 1)
+
+        self._hoje(mocker, DIA_DEPOIS_DO_LACO)
+        _rodar(base_config, rodadas=rodadas_ate_o_alerta + 1)
+        assert (telegram.tentativas, telegram.entregues) == (2, 2)
+
+    @pytest.mark.parametrize(
+        "config_do_telegram",
+        [
+            pytest.param({"token": ""}, id="sem_token"),
+            pytest.param({"chat_id": None, "chat_ids": []}, id="sem_chat"),
+        ],
+    )
+    def test_telegram_nao_configurado_nao_grava_marcador_e_nao_manda_nada(
+        self, mock_deps, base_config, mocker, config_do_telegram
+    ):
+        """Guarda: sem token ou sem chat, nada sai, nada fica marcado e falha.
+
+        O Telegram nao configurado recusa todo envio, e envio recusado nao
+        grava o marcador do dia (R-103). Entao, num dia quieto, as rodadas
+        tentam o heartbeat de novo e nenhuma entrega: nao sai mensagem,
+        ninguem marca o dia e todas ficam `falhou`. E o efeito aceito de o
+        notifier nao distinguir "recusado" de "nao configurado": nessa
+        configuracao o bot nao avisa nada de qualquer jeito. A guarda impede
+        que isso mude sem alguem decidir.
+        """
+        # O notifier e o de verdade: quem recusa por nao estar configurado e
+        # o `TelegramNotifier`, e o duble do `mock_deps` entregaria tudo.
+        mocker.patch("src.core.bot.TelegramNotifier", TelegramNotifier)
+        # A fronteira do Telegram, observada dos dois lados: o que o bot
+        # entregou ao notifier e o que chegou a API.
+        tentativas = mocker.spy(TelegramNotifier, "notificar")
+        post = mocker.patch("src.notifiers.telegram.requests.post")
+        _heartbeat(mock_deps, base_config, mocker)
+        base_config.update(config_do_telegram)
+        self._hoje(mocker, DIA_DO_LACO)
+
+        # Uma rodada por bot, como o cron faz (ver `_rodar`); o `falhou` e
+        # lido no bot de cada rodada.
+        falhou_por_rodada = []
+        for _ in range(2):
+            bot = ConcursoBot(base_config)
+            bot.executar()
+            falhou_por_rodada.append(bot.falhou)
+
+        # Nenhuma mensagem chegou ao Telegram...
+        post.assert_not_called()
+        # ...mas as duas rodadas tentaram: se a primeira tivesse gravado o
+        # marcador, a segunda nem tentaria.
+        assert tentativas.call_count == 2
+        # E as duas ficam marcadas como falha.
+        assert falhou_por_rodada == [True, True]
