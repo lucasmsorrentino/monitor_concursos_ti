@@ -71,6 +71,16 @@ def _ontem() -> str:
     return (date.today() - timedelta(days=1)).isoformat()
 
 
+def _dublar_o_dia(mocker, dia: date) -> None:
+    """Dubla o relogio do bot: `date.today()` passa a devolver `dia`."""
+    class _Data(date):
+        @classmethod
+        def today(cls):
+            return cls(dia.year, dia.month, dia.day)
+
+    mocker.patch("src.core.bot.date", _Data)
+
+
 class TestKeywordPreFilter:
     def test_include_filter_accepts_matching_block(self, base_config):
         base_config["keywords_include"] = ["concurso"]
@@ -2040,15 +2050,7 @@ SEGUNDA_SEGUINTE = date(2026, 11, 30)  # semana ISO 2026-S49
 class TestResumoSemanal:
     """Uma vez por semana por area, o que o filtro silenciou vira uma mensagem."""
 
-    @staticmethod
-    def _hoje(mocker, dia: date) -> None:
-        """Dubla o relogio do bot: `date.today()` passa a devolver `dia`."""
-        class _Data(date):
-            @classmethod
-            def today(cls):
-                return cls(dia.year, dia.month, dia.day)
-
-        mocker.patch("src.core.bot.date", _Data)
+    _hoje = staticmethod(_dublar_o_dia)
 
     def _montar(self, mock_deps, base_config, mocker, filtrados, resumo="semanal"):
         """Rodada saudavel: Gran vazio e a porta do MCP com um item do Sul."""
