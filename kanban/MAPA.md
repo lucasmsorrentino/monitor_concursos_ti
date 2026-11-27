@@ -1,10 +1,10 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-11-27 00:27. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-11-27 13:38. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 30 tickets: 7 backlog, 23 integrado
+- 31 tickets: 7 backlog, 1 revisando, 23 integrado
 - Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
 - Ondas: 5; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
@@ -49,16 +49,17 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-010 | G- | opus (high) | principal | integrado | Filtro ativo na matriz de decisao e resumo semanal |
-| T-024 | M- | glm | principal | backlog | Freio de renotificacao por concurso e por dia |
+| T-024 | M- | glm | principal | revisando | Freio de renotificacao por concurso e por dia |
 | T-028 ★ | G- | opus (high) | principal | backlog | A regra de nome e de fusao, escrita como tabela de decisao |
 
-### Onda 3 — depois de T-010, T-015, T-020, T-024, T-026, T-028 (3 em paralelo)
+### Onda 3 — depois de T-010, T-015, T-020, T-024, T-026, T-028 (4 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-011 | P+ | glm-flash (high) | principal | integrado | Docs: README, CLAUDE.md e roteiro de deploy |
 | T-019 | M- | glm | principal | backlog | O concurso filtrado pelo MCP que o Gran acha depois |
 | T-027 ★ | M+ | glm (high) | principal | backlog | Identidade e escrita na mesma transacao protegida |
+| T-031 | P+ | glm-flash (high) | principal | backlog | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
 
 ### Onda 4 — depois de T-011, T-019, T-020, T-026, T-027, T-028 (3 em paralelo)
 
@@ -80,9 +81,9 @@ Nenhum: tickets paralelos não tocam os mesmos arquivos.
 
 - T-020: 5 ticket(s) dependem dele diretamente
 - T-026: 4 ticket(s) dependem dele diretamente
+- T-024: 2 ticket(s) dependem dele diretamente
 - T-021: 2 ticket(s) dependem dele diretamente
 - T-028: 2 ticket(s) dependem dele diretamente
-- T-004: 1 ticket(s) dependem dele diretamente
 
 ## Grafo
 
@@ -122,6 +123,7 @@ graph LR
     T011["T-011 · P+ · Docs: README, CLAUDE.md e roteiro de dep"]
     T019["T-019 · M- · O concurso filtrado pelo MCP que o Gran "]
     T027["T-027 · M+ · Identidade e escrita na mesma transacao "]
+    T031["T-031 · P+ · As chaves por area que o loader descarta"]
   end
   subgraph O4["Onda 4"]
     T012["T-012 · P- · Deploy no notebook de producao"]
@@ -155,8 +157,11 @@ graph LR
   T028 --> T029
   T027 --> T029
   T019 --> T030
+  T024 --> T031
   classDef integrado fill:#d1fae5,stroke:#059669
   class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T025,T026 integrado
+  classDef revisando fill:#ede9fe,stroke:#7c3aed
+  class T024 revisando
   classDef critico stroke-width:3px
   class T020,T028,T027,T029 critico
 ```
