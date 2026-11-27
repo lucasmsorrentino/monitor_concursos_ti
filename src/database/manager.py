@@ -88,6 +88,14 @@ _ESTADOS_VALIDOS = ("ativo", "ignorado", "seguindo")
 # Unicidade da tabela editais desde o v7: (area, nome, COALESCE(pci_id, '')).
 _INDICE_IDENTIDADE = "idx_editais_identidade"
 
+# Mensagem com que o SQLite relata toda escrita recusada por unicidade, em
+# indice unico ou em chave primaria. E a evidencia que separa a colisao de
+# identidade das outras causas que chegam na mesma `sqlite3.IntegrityError`
+# (NOT NULL, CHECK, tipo errado, `RAISE` de gatilho). Vem da mensagem e nao do
+# codigo do erro (`sqlite_errorcode`), que o modulo `sqlite3` so expoe a partir
+# do Python 3.11, e o projeto suporta o 3.10. O SQLite nao traduz a mensagem.
+_MENSAGEM_DE_UNICIDADE = "UNIQUE constraint failed"
+
 # O criterio unico de nulidade do `pci_id`: nulo e so NULL ou ''. Qualquer
 # outro valor, mesmo so de espacos, e chave. Ele tem uma forma em Python
 # (`_pci_id_ou_none`) e uma em SQL (`_PCI_ID_SQL`), e o indice de unicidade
@@ -622,9 +630,12 @@ class DatabaseManager:
                 f"O concurso NAO foi gravado nesta rodada. ({e})"
             )
             # O log fica no servidor; esta linha e a que chega ao alerta do dia.
-            self.colisoes_de_identidade.append(
-                {"area": self.area, "nome": nome, "pci_id": pci_id}
-            )
+            # O log acima cobre todo IntegrityError; o alerta so a recusa por
+            # unicidade, porque ele diz "duplicidade de identidade".
+            if str(e).startswith(_MENSAGEM_DE_UNICIDADE):
+                self.colisoes_de_identidade.append(
+                    {"area": self.area, "nome": nome, "pci_id": pci_id}
+                )
             return 0
         except sqlite3.Error as e:
             self.conn.rollback()
