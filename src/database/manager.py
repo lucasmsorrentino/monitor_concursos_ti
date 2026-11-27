@@ -628,8 +628,10 @@ class DatabaseManager:
             return cursor.lastrowid
         except sqlite3.IntegrityError as e:
             # A regra de identidade escolheu uma linha (ou nenhuma) e a escrita
-            # ainda assim bateu na unicidade: o codigo nao soube resolver. Erro
-            # com nome proprio, para nao se confundir com falha de disco.
+            # ainda assim foi recusada. Quando bate na unicidade, e colisao que
+            # o codigo nao soube resolver. Erro com nome proprio, para nao se
+            # confundir com falha de disco; e a classe cobre tambem o que nao e
+            # unicidade (NOT NULL, CHECK, gatilho), que sai com o mesmo nome.
             self.conn.rollback()
             self.logger.error(
                 f"COLISAO DE IDENTIDADE nao resolvida na area {self.area}: "
