@@ -199,10 +199,17 @@ class ConcursoBot:
                de HTML, que passam pelo filtro de palavras e pela extracao da
                ``IntelligenceUnit``; o PCI devolve dados ja estruturados.
             4. Matriz de decisao por concurso — ver ``_decidir_e_notificar``.
+               O card de NOVO ou de ATUALIZACAO sai por
+               ``_enviar_card_de_concurso``, que o retem quando a escrita nao
+               gravou (R-102) ou quando o concurso ja recebeu no dia o limite
+               de cards (R-95). Card retido devolve ``'skip'``: nao saiu, nao
+               entra na conta de enviados.
             5. Mensagem final: alerta se a varredura ficou cega ou se muitos
                blocos se perderam na extracao; caso contrario heartbeat. A
                cegueira por falta de materia-prima (0 blocos do Gran) so vale
                quando nem a pagina de cargo nem a porta do MCP estao ligadas.
+               Rodada que reteve algum card nao manda heartbeat: houve
+               concurso que nao chegou ao usuario.
             6. Alerta de colisao de identidade, se alguma escrita bateu na
                unicidade do banco — ver ``_alertar_colisoes_de_identidade``.
             7. Aviso por fonte doente, quando o agregado ficou quieto.
@@ -1079,8 +1086,14 @@ class ConcursoBot:
                 - inativo (e nao 'seguindo') → atualiza silencioso
                 - caso contrario → notifica ATUALIZACAO
 
+        Card de concurso (SPEC-003, secao 3.4): as duas linhas que notificam
+        entregam o card a ``_enviar_card_de_concurso``, que o retem — e aqui
+        devolve ``'skip'`` — quando a escrita nao gravou (R-102) ou quando o
+        concurso ja recebeu no dia o limite de cards (R-95 e R-96).
+
         Returns:
-            'novo' | 'atualizado' | 'skip' — para contabilidade do ciclo.
+            'novo' | 'atualizado' | 'skip' — para contabilidade do ciclo. Card
+            retido tambem devolve 'skip': nao saiu, nao conta como enviado.
         """
         url_indice = url_indice or self.scraper.url
         nome_raw = dados.get('nome', 'Nome não identificado')

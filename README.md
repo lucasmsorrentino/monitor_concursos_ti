@@ -186,7 +186,9 @@ filtrado nunca chega à matriz e nunca notifica.
 | Varredura sem candidatos válidos (em alvo não filtrado) | Dispara alerta **⚠️ Varredura Cega** (rate-limited a 1x/dia) |
 | Uma porta específica não retornou itens ou está congelada há >21 dias | Dispara alerta **🕳️ Porta sem retorno** ou **🧊 Porta parada** apontando a URL exata |
 | Escrita que bateu na unicidade do banco (colisão de identidade) | Dispara alerta **🧩 Colisão de identidade** com a contagem e até 5 linhas afetadas, por área, nome e `pci_id` (1x por dia, por área); a rodada segue normal, sem retry horário |
-| Rodada concluída sem novidades e portas saudáveis | Envia heartbeat **✅ Varredura Concluída** (1x por dia por área) |
+| Escrita do concurso no banco não gravou (`atualizar_concurso` devolve `0`) | **Não envia o card**: a linha não existe e os botões apontariam para um id que não existe. A causa não se perde — fica no log e, na colisão de identidade, no alerta **🧩** de cima ([SPEC-003, R-102](docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md)) |
+| Concurso que já recebeu o limite de cards no dia (`limite_cards_por_concurso_dia`, padrão 3), contado por `id` do banco e não por área | **Retém o card** e dispara o alerta **🛑 Freio de notificação** com o nome do concurso e quantos cards ele recebeu (1x por dia, por concurso); nada é apagado e a rodada segue normal, sem retry horário ([SPEC-003, R-95 e R-96](docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md)) |
+| Rodada concluída sem novidades e portas saudáveis | Envia heartbeat **✅ Varredura Concluída** (1x por dia por área). Rodada que reteve algum card não o envia: houve concurso que não chegou ao usuário |
 
 ---
 
@@ -294,6 +296,10 @@ Chaves novas da TI: `pci_mcp` liga a porta do MCP; `pci_mcp_cargos` são os term
 é o piso de teto fora do Sul; `resumo_filtrados` (`nunca` \| `semanal`) liga o resumo. Os padrões de
 `ufs_sem_corte`, `esferas_sem_corte` e `cargos_total_inflado` vêm da SPEC — só precisam ser escritos
 para se afastar do padrão. Valor inválido cai no modo mais conservador, nunca no mais agressivo.
+
+O freio de renotificação (matriz de decisão, acima) lê `limite_cards_por_concurso_dia`, padrão `3`; valor
+inválido cai no padrão. O bot lê a chave da configuração da área, mas **o `config/loader.py` ainda não a
+repassa** do `MONITOR_TARGETS_JSON`: em produção vale sempre o padrão até isso ser feito.
 
 Em produção o arquivo de configuração vive **fora do repo**, em `~/concursos-secrets/monitor.env`
 (apontado por `MONITOR_ENV_FILE`); o roteiro de deploy é
