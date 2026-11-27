@@ -2827,6 +2827,10 @@ class TestResumoSemanal:
 
 # Um dos orgaos de 25/11/2026. O IFSP recebeu 24 cards no dia, dois por rodada.
 IFSP = "IFSP - Instituto Federal de São Paulo - SP"
+UNESP = "UNESP - Universidade Estadual Paulista - SP"
+
+# Primeira linha do aviso do freio, como o usuario le no Telegram.
+TITULO_DO_FREIO = "Freio de notificação"
 
 
 def _concurso_em_laco(nome: str, id_: int) -> dict:
@@ -2858,6 +2862,16 @@ def _concurso_em_laco(nome: str, id_: int) -> dict:
 
 
 IFSP_EM_LACO = _concurso_em_laco(IFSP, 7)
+UNESP_EM_LACO = _concurso_em_laco(UNESP, 9)
+
+# O card de ATUALIZACAO de sempre, escrito a mao a partir do texto do bot.
+CARD_DO_IFSP = (
+    "<b>🔔 ATUALIZAÇÃO - Tecnologia: IFSP - Instituto Federal de São Paulo - SP</b>\n\n"
+    "📈 <b>Edital publicado → Inscrições abertas</b>\n"
+    "📅 <b>Inscrições até:</b> 2099-12-31\n\n"
+    "📝 <b>Status:</b> Inscrições abertas\n\n"
+    "🔗 <a href='https://example.com/7'>Clique aqui para ver os detalhes</a>"
+)
 
 
 def _montar_laco(mock_deps, base_config, *concursos):
@@ -2881,6 +2895,23 @@ def _montar_laco(mock_deps, base_config, *concursos):
 def _cards(mock_deps) -> list[tuple]:
     """`(id, mensagem)` de cada card de concurso que saiu."""
     return [c.args for c in mock_deps["notifier"].notificar_concurso.call_args_list]
+
+
+def _rodar(base_config, rodadas: int) -> None:
+    """Uma rodada por `ConcursoBot`, como o cron faz: uma por processo.
+
+    A contagem do freio tem de sobreviver de uma a outra, entao cada rodada
+    e um bot novo, sobre os mesmos dubles.
+    """
+    for _ in range(rodadas):
+        ConcursoBot(base_config).executar()
+
+
+def _alertas_de_freio(mock_deps) -> list[str]:
+    return [
+        c.args[0] for c in mock_deps["notifier"].notificar.call_args_list
+        if TITULO_DO_FREIO in c.args[0]
+    ]
 
 
 def _banco_de_verdade(mocker, tmp_path) -> str:
@@ -2957,3 +2988,139 @@ class TestCardDeLinhaNaoGravada:
         # Houve concurso que nao chegou ao usuario: a rodada nao diz que nao
         # achou nada relevante.
         mock_deps["notifier"].notificar.assert_not_called()
+
+
+class TestFreioDeRenotificacao:
+    """Rede de seguranca contra laco de notificacao (R-95 e R-96).
+
+    Em 25/11/2026 um mesmo concurso recebeu 24 cards no dia, e ninguem percebeu
+    por treze horas. O freio conta os cards por `id` do banco e por dia; no
+    limite ele suspende o card e avisa uma unica vez. Nao apaga nada: a causa
+    do laco e assunto de outro ticket.
+    """
+
+    _hoje = staticmethod(_dublar_o_dia)
+
+    def test_concurso_para_de_notificar_depois_do_limite_do_dia(
+        self, mock_deps, base_config
+    ):
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=5)
+
+        # Padrao conservador: 3 cards por concurso e por dia (SPEC-003, secao 4, item 3).
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+
+    def test_dois_cards_do_mesmo_concurso_na_mesma_rodada_contam(
+        self, mock_deps, base_config
+    ):
+        """O laco de 25/11 dava dois cards por rodada: a contagem e por card.
+
+        Contar por rodada deixaria passar seis cards antes de travar.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        # Dois blocos da pagina, dois editais do mesmo orgao, uma linha no banco.
+        mock_deps["scraper"].capturar_concursos.return_value = [
+            f"<h3>{IFSP}</h3>", f"<h3>{IFSP} (retificação)</h3>",
+        ]
+        mock_deps["ai"].extrair_dados.side_effect = None
+        mock_deps["ai"].extrair_dados.return_value = IFSP_EM_LACO["item"]
+
+        _rodar(base_config, rodadas=3)
+
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+        assert len(_alertas_de_freio(mock_deps)) == 1
+
+    def test_freio_dispara_um_alerta_so_com_o_nome_e_a_contagem(
+        self, mock_deps, base_config
+    ):
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=6)    # tres passam; tres ficam retidos
+
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert f"<b>{IFSP}</b>" in alertas[0]
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+    def test_freio_conta_por_id_e_nao_por_area(self, mock_deps, base_config):
+        base_config["limite_cards_por_concurso_dia"] = 2
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO, UNESP_EM_LACO)
+        # Tres rodadas so do IFSP (o limite e 2); depois tres so do UNESP.
+        mock_deps["scraper"].capturar_concursos.side_effect = (
+            [[IFSP_EM_LACO["bloco"]]] * 3 + [[UNESP_EM_LACO["bloco"]]] * 3
+        )
+
+        _rodar(base_config, rodadas=6)
+
+        # O UNESP comeca do zero: o freio de um nao cala o outro, na mesma area.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 9, 9]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 2
+        assert f"<b>{IFSP}</b>" in alertas[0] and UNESP not in alertas[0]
+        assert f"<b>{UNESP}</b>" in alertas[1] and IFSP not in alertas[1]
+
+    def test_concurso_dentro_do_limite_notifica_como_hoje(self, mock_deps, base_config):
+        """Guarda: abaixo do limite o card sai igual, e nada mais acontece."""
+        base_config["limite_cards_por_concurso_dia"] = 3
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=2)
+
+        assert _cards(mock_deps) == [(7, CARD_DO_IFSP), (7, CARD_DO_IFSP)]
+        assert _alertas_de_freio(mock_deps) == []
+
+    def test_contagem_do_freio_vira_o_dia(self, mock_deps, base_config, mocker):
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        self._hoje(mocker, date(2026, 11, 25))
+        _rodar(base_config, rodadas=4)
+        self._hoje(mocker, date(2026, 11, 26))
+        _rodar(base_config, rodadas=4)
+
+        # Dia novo, contagem zerada, como os marcadores de alerta: tres cards e
+        # um aviso em cada dia.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
+        assert len(_alertas_de_freio(mock_deps)) == 2
+
+    @pytest.mark.parametrize("invalido", [0, -1, 2.5, True, "muitos", "", None, [3]])
+    def test_limite_invalido_na_config_cai_no_padrao(
+        self, mock_deps, base_config, invalido
+    ):
+        base_config["limite_cards_por_concurso_dia"] = invalido
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+
+        _rodar(base_config, rodadas=5)
+
+        # Config quebrada nunca desliga o freio: cai no padrao conservador.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+
+    @pytest.mark.parametrize("caminho", ["novo", "atualizacao"])
+    def test_card_suprimido_nao_conta_no_freio(
+        self, mock_deps, base_config, caminho
+    ):
+        """R-102 com R-95: card que nao saiu nao notificou ninguem, nao conta.
+
+        Tres rodadas com a escrita falhando, e o card retido. Se o freio
+        contasse esses cards, ele travaria na primeira rodada boa e o aviso
+        mentiria, dizendo que tres cards tinham saido.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        if caminho == "novo":
+            mock_deps["db"].buscar_registro.side_effect = None
+            mock_deps["db"].buscar_registro.return_value = None
+        mock_deps["db"].atualizar_concurso.side_effect = None
+        mock_deps["db"].atualizar_concurso.return_value = 0
+
+        _rodar(base_config, rodadas=3)
+        assert _cards(mock_deps) == []
+
+        mock_deps["db"].atualizar_concurso.return_value = 7
+        _rodar(base_config, rodadas=4)
+
+        # Os tres cards que saem cabem no limite; o quarto fica retido, e o
+        # aviso diz a verdade: tres sairam.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
