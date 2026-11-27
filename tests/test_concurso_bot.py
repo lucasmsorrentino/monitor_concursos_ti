@@ -2926,9 +2926,11 @@ class TestCardDeLinhaNaoGravada:
         # A causa nao some com o card: o log nomeado do banco...
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert any("COLISAO DE IDENTIDADE nao resolvida na area TI" in m for m in erros)
-        # ... e o alerta do dia (R-97).
+        # ... e o alerta do dia (R-97), que e a unica mensagem da rodada: com
+        # um card retido nao cabe heartbeat de "nenhuma alteracao relevante".
         avisos = [c.args[0] for c in mock_deps["notifier"].notificar.call_args_list]
-        assert any(CAUSA_DA_COLISAO in m for m in avisos)
+        assert len(avisos) == 1
+        assert CAUSA_DA_COLISAO in avisos[0]
 
     def test_card_cuja_escrita_o_banco_recusou_nao_sai(
         self, mock_deps, base_config, mocker, tmp_path, caplog
@@ -2952,3 +2954,6 @@ class TestCardDeLinhaNaoGravada:
         assert _cards(mock_deps) == []
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert any("erro ao salvar dados no banco" in m.lower() for m in erros)
+        # Houve concurso que nao chegou ao usuario: a rodada nao diz que nao
+        # achou nada relevante.
+        mock_deps["notifier"].notificar.assert_not_called()
