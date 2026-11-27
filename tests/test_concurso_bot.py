@@ -7,6 +7,7 @@ de decisao por bloco.
 import logging
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -85,6 +86,24 @@ def _dublar_o_dia(mocker, dia: date) -> None:
             return cls(dia.year, dia.month, dia.day)
 
     mocker.patch("src.core.bot.date", _Data)
+
+
+def _relogio_da_rodada(mocker, dia: date):
+    """Como `_dublar_o_dia`, mas com o dia ajustavel no meio da rodada.
+
+    Devolve um objeto cujo atributo `dia` e o que `date.today()` responde.
+    Mudar ele no meio de uma chamada a `executar()` simula a rodada que
+    comeca antes da meia-noite e termina depois.
+    """
+    relogio = SimpleNamespace(dia=dia)
+
+    class _Data(date):
+        @classmethod
+        def today(cls):
+            return cls(relogio.dia.year, relogio.dia.month, relogio.dia.day)
+
+    mocker.patch("src.core.bot.date", _Data)
+    return relogio
 
 
 class TestKeywordPreFilter:
@@ -2920,6 +2939,11 @@ def _alertas_de_freio(mock_deps) -> list[str]:
     ]
 
 
+def _logs_do_freio(caplog) -> list[str]:
+    """A linha de log de cada card retido pelo freio, na ordem."""
+    return [r.getMessage() for r in caplog.records if "[FREIO]" in r.getMessage()]
+
+
 def _banco_de_verdade(mocker, tmp_path) -> str:
     """Tira o duble do banco: o manager real, em arquivo proprio.
 
@@ -3088,6 +3112,138 @@ class TestFreioDeRenotificacao:
         # um aviso em cada dia.
         assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
         assert len(_alertas_de_freio(mock_deps)) == 2
+
+    def _extracao_termina_nos_dias(self, mocker, mock_deps, *dias: date):
+        """Uma rodada com um bloco por dia de `dias`, todos do IFSP.
+
+        A extracao de cada bloco termina no dia indicado, e o relogio dublado
+        e levado ate ali: e a rodada que comeca antes da meia-noite e a
+        atravessa entre um bloco e outro. Devolve o relogio, para mudar o dia
+        entre uma rodada e outra.
+        """
+        relogio = _relogio_da_rodada(mocker, dias[0])
+        fim_de_cada_extracao = iter(dias)
+        mock_deps["scraper"].capturar_concursos.return_value = (
+            [IFSP_EM_LACO["bloco"]] * len(dias)
+        )
+
+        def extrair(_bloco):
+            relogio.dia = next(fim_de_cada_extracao)
+            return IFSP_EM_LACO["item"]
+
+        mock_deps["ai"].extrair_dados.side_effect = extrair
+        return relogio
+
+    def _envio_termina_nos_dias(self, mock_deps, relogio, *dias: date):
+        """Cada envio de card e aceito e termina no dia indicado."""
+        fim_de_cada_envio = iter(dias)
+
+        def enviar(_id, _mensagem):
+            relogio.dia = next(fim_de_cada_envio)
+            return True
+
+        mock_deps["notifier"].notificar_concurso.side_effect = enviar
+
+    def test_rodada_que_atravessa_a_meia_noite_conta_o_card_no_dia_novo(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O dia do freio e o de cada card, nao o do comeco da rodada.
+
+        O catch-up roda de hora em hora, entao existe rodada que comeca as
+        23h5x. Se ela atravessa a meia-noite, o concurso que ja recebeu o
+        limite ontem ficaria retido hoje, dia em que ele ainda nao recebeu
+        card nenhum: o contrario do que o freio existe para fazer.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        self._extracao_termina_nos_dias(
+            mocker, mock_deps,
+            date(2026, 11, 25), date(2026, 11, 25), date(2026, 11, 25),
+            date(2026, 11, 26),
+        )
+
+        with caplog.at_level("WARNING", logger="ConcursoBot"):
+            ConcursoBot(base_config).executar()
+
+        # Tres cards no dia 25 e um no dia 26, que comeca do zero: sem freio.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7]
+        assert _alertas_de_freio(mock_deps) == []
+        assert _logs_do_freio(caplog) == []
+
+    def test_card_depois_da_meia_noite_e_contado_e_gravado_no_dia_novo(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O card que sai depois da virada e do dia novo, na conta e no marcador.
+
+        Seguir contando no dia velho faria o aviso somar os dois dias e
+        gravaria os cards de hoje sob ontem: a rodada seguinte, ja no dia
+        novo, nao encontraria a contagem de hoje.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        relogio = self._extracao_termina_nos_dias(
+            mocker, mock_deps,
+            date(2026, 11, 25), date(2026, 11, 25),
+            date(2026, 11, 26), date(2026, 11, 26),
+            date(2026, 11, 26), date(2026, 11, 26),
+        )
+
+        with caplog.at_level("WARNING", logger="ConcursoBot"):
+            ConcursoBot(base_config).executar()
+
+        # Dois no dia 25 e tres no dia 26; o sexto bloco e o quarto do dia 26.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7]
+        # O log e o aviso falam do dia de agora: tres, e nao os cinco da rodada.
+        assert _logs_do_freio(caplog) == [
+            f"🛑 [FREIO] {IFSP}: 3 cards hoje, o limite do dia (3); card retido."
+        ]
+        alertas = _alertas_de_freio(mock_deps)
+        assert len(alertas) == 1
+        assert "recebeu <b>3</b> cards hoje" in alertas[0]
+
+        # Os tres do dia 26 estao gravados no dia 26: a rodada seguinte, ainda
+        # no dia 26, encontra o concurso no limite e nao repete o aviso...
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        _rodar(base_config, rodadas=1)
+        assert len(_cards(mock_deps)) == 5
+        assert len(_alertas_de_freio(mock_deps)) == 1
+
+        # ... e no dia 27 ele comeca do zero.
+        relogio.dia = date(2026, 11, 27)
+        _rodar(base_config, rodadas=1)
+        assert len(_cards(mock_deps)) == 6
+
+    def test_meia_noite_no_meio_do_envio_deixa_o_card_no_dia_em_que_foi_decidido(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O corte e a gravacao de um card olham o mesmo instante.
+
+        O freio deixou o terceiro card do dia 25 passar olhando a conta do
+        dia 25. Se o envio dele termina depois da meia-noite, ele continua
+        do dia 25: grava-lo no dia 26 faria o aviso dizer que o concurso
+        recebeu tres cards hoje tendo recebido um, e o prenderia o dia inteiro.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        relogio = self._extracao_termina_nos_dias(
+            mocker, mock_deps,
+            date(2026, 11, 25), date(2026, 11, 25), date(2026, 11, 25),
+            date(2026, 11, 26), date(2026, 11, 26),
+            date(2026, 11, 26), date(2026, 11, 26),
+        )
+        # O envio do terceiro card comeca antes da meia-noite e termina depois.
+        self._envio_termina_nos_dias(
+            mock_deps, relogio,
+            date(2026, 11, 25), date(2026, 11, 25), date(2026, 11, 26),
+            date(2026, 11, 26), date(2026, 11, 26), date(2026, 11, 26),
+        )
+
+        with caplog.at_level("WARNING", logger="ConcursoBot"):
+            ConcursoBot(base_config).executar()
+
+        # O card que atravessou a meia-noite e do dia 25. O dia 26 comeca do
+        # zero: recebe tres, e so o quarto dele fica retido.
+        assert [id_ for id_, _ in _cards(mock_deps)] == [7, 7, 7, 7, 7, 7]
+        assert _logs_do_freio(caplog) == [
+            f"🛑 [FREIO] {IFSP}: 3 cards hoje, o limite do dia (3); card retido."
+        ]
 
     @pytest.mark.parametrize("invalido", [0, -1, 2.5, True, "muitos", "", None, [3]])
     def test_limite_invalido_na_config_cai_no_padrao(
