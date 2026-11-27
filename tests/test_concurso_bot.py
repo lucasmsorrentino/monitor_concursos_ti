@@ -2819,3 +2819,136 @@ class TestResumoSemanal:
 
         # 2026-11-23 menos 7 dias = 2026-11-16 (calculado a mao).
         mock_deps["db"].listar_filtrados.assert_called_once_with("2026-11-16 14:30:45")
+
+
+# ---------------------------------------------------------------------------
+# Freio de renotificacao (SPEC-003, secao 3.4: R-95, R-96 e R-102)
+# ---------------------------------------------------------------------------
+
+# Um dos orgaos de 25/11/2026. O IFSP recebeu 24 cards no dia, dois por rodada.
+IFSP = "IFSP - Instituto Federal de São Paulo - SP"
+
+
+def _concurso_em_laco(nome: str, id_: int) -> dict:
+    """Um concurso preso no laco de 25/11/2026: dois editais numa linha so.
+
+    A linha do banco guarda um prazo e a fonte traz outro, com a fase mais
+    avancada: e transicao real, e sai card. Como o duble do banco devolve
+    sempre a mesma linha, toda rodada ve a mesma transicao de novo.
+    """
+    return {
+        "bloco": f"<h3>{nome}</h3>",
+        "item": {
+            "ignorar": False,
+            "nome": nome,
+            "status": "Inscrições abertas",
+            "link": f"https://example.com/{id_}",
+            "data_fim_inscricao": "2099-12-31",
+            "data_referencia": None,
+            "fase": "inscricoes_abertas",
+        },
+        "linha": {
+            "id": id_,
+            "nome": nome,
+            "fase": "edital_publicado",
+            "data_fim_inscricao": "2099-12-30",
+            "estado_usuario": "ativo",
+        },
+    }
+
+
+IFSP_EM_LACO = _concurso_em_laco(IFSP, 7)
+
+
+def _montar_laco(mock_deps, base_config, *concursos):
+    """Rodada pelo blog do Gran, lida pela LLM dublada, com `concursos`.
+
+    O duble do banco responde pelo nome do concurso, entao cada concurso
+    de `concursos` (saida de `_concurso_em_laco`) cai sempre na sua linha.
+    """
+    por_bloco = {c["bloco"]: c["item"] for c in concursos}
+    por_nome = {c["item"]["nome"]: c["linha"] for c in concursos}
+    mock_deps["scraper"].capturar_concursos.return_value = list(por_bloco)
+    mock_deps["ai"].extrair_dados.side_effect = por_bloco.__getitem__
+    mock_deps["db"].buscar_registro.side_effect = lambda nome, **_: por_nome[nome]
+    mock_deps["db"].atualizar_concurso.side_effect = (
+        lambda nome, *_, **__: por_nome[nome]["id"]
+    )
+    mock_deps["notifier"].notificar.return_value = True
+    mock_deps["notifier"].notificar_concurso.return_value = True
+
+
+def _cards(mock_deps) -> list[tuple]:
+    """`(id, mensagem)` de cada card de concurso que saiu."""
+    return [c.args for c in mock_deps["notifier"].notificar_concurso.call_args_list]
+
+
+def _banco_de_verdade(mocker, tmp_path) -> str:
+    """Tira o duble do banco: o manager real, em arquivo proprio.
+
+    So o manager real falha a escrita por causa propria (unicidade, disco) e
+    loga essa causa. Devolve o caminho do banco, ja com o schema.
+    """
+    caminho = str(tmp_path / "concursos.db")
+    mocker.patch(
+        "src.core.bot.DatabaseManager",
+        side_effect=lambda area: BancoReal(area=area, db_path=caminho),
+    )
+    BancoReal(area="TI", db_path=caminho).fechar_conexao()
+    return caminho
+
+
+class TestCardDeLinhaNaoGravada:
+    """R-102: card de concurso cuja escrita no banco nao gravou nao sai.
+
+    Ate aqui o card de NOVO ou de ATUALIZACAO saia mesmo quando
+    `atualizar_concurso` devolvia `0`: anunciava um concurso que nao esta no
+    banco, com botoes para um id que nao existe, e repetia a cada rodada
+    enquanto a causa persistisse. Suprimir o card nao cria silencio: a causa
+    continua no log do banco e, na colisao de identidade, no alerta do dia.
+    """
+
+    def test_card_de_linha_que_nao_gravou_nao_sai(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """A escrita bateu na unicidade e devolveu 0: o card de NOVO nao sai."""
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        _outro_escritor(_banco_de_verdade(mocker, tmp_path))
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert _cards(mock_deps) == []
+        # A causa nao some com o card: o log nomeado do banco...
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any("COLISAO DE IDENTIDADE nao resolvida na area TI" in m for m in erros)
+        # ... e o alerta do dia (R-97).
+        avisos = [c.args[0] for c in mock_deps["notifier"].notificar.call_args_list]
+        assert any(CAUSA_DA_COLISAO in m for m in avisos)
+
+    def test_card_cuja_escrita_o_banco_recusou_nao_sai(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Vale para toda escrita que nao gravou, nao so para a colisao.
+
+        O banco so de leitura, como num disco com problema: a escrita devolve
+        0 por erro generico. O card nao sai, e o erro do banco segue no log.
+        """
+        _montar_laco(mock_deps, base_config, IFSP_EM_LACO)
+        _banco_de_verdade(mocker, tmp_path)
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.db.conn.execute("PRAGMA query_only = ON")
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert _cards(mock_deps) == []
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any("erro ao salvar dados no banco" in m.lower() for m in erros)
