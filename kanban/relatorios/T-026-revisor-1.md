@@ -1,0 +1,27 @@
+REPROVADO
+Esteira: revisor · codex-terra (gpt-6.1-terra) · nível M+ · esforço high · 2026-11-26 21:17 → 2026-11-26 21:20 (4 min)
+Resumo: A revisão confirmou o alerta diário por área e a maior parte dos critérios, mas encontrou dois caminhos em que ele informa a causa errada ou deixa de avisar uma colisão. São necessárias correções e testes pela entrada de rodada.
+Arquivos: src/database/manager.py, src/core/bot.py, tests/test_concurso_bot.py; fora do toca: CLAUDE.md, README.md e docs/adr/0005-identidade-do-concurso.md. As alterações externas são pequenas atualizações de documentação justificadas pelo implementador; tests/test_database_manager.py não foi alterado.
+Commits, em ordem: 46bfc2e chore: o duble do relogio do bot sai da classe de teste e vira helper do modulo; 608e9d2 test: colisao de identidade chega ao alerta do dia, por area e uma vez por dia; 6bfe968 feat: colisao de identidade chega ao alerta do dia, por area e uma vez por dia; a8b92f0 test: o sinal de colisao zera no comeco de cada rodada, nada vaza para a seguinte; a1ac38e feat: o sinal de colisao de identidade zera no comeco de cada rodada; 7bb68ac docs: o alerta de fim de rodada da colisao de identidade nas docstrings, no README, no CLAUDE.md e na ADR-0005.
+Testes: python da .venv do repositório, `-m pytest -q -rs`, sem variáveis ou marcadores adicionais: base bb38bf0, 634 passed, 0 failed, 0 skipped; ponta 7bb68ac, 643 passed, 0 failed, 0 skipped. Implementador declarou respectivamente 634 e 643 passed, 0 failed. Diferença: nove testes. Lint: não configurado. Dependência T-020 conferida como ancestral.
+Testes que nascem verdes: os três declarados pelo implementador: rodada sem colisão, erro genérico e conflito de nome resolvido. São guardas para alertas indevidos.
+
+## Spec
+
+1. Exigência — causa errada: `src/database/manager.py:617` trata toda `sqlite3.IntegrityError` como colisão, e `:625` acrescenta todas ao alerta. Essa classe inclui falhas que não são de unicidade. Reproduzi com um gatilho SQLite `RAISE(ABORT, 'falha de validacao')`: a rodada enviou alerta de duplicidade, embora não houvesse violação de unicidade; o teste exploratório terminou `1 failed, 116 deselected`. O aceite exclui erros SQLite que não sejam de unicidade; SPEC-003:147-148 e :158 exigem alertar a colisão de identidade. Classificar o sinal usando evidência de violação de unicidade, preservando exatamente a linha de log preexistente exigida pelo ticket; acrescentar teste de rodada com `IntegrityError` não relacionado a unicidade que não envia o alerta, além de manter o caso real de unicidade.
+2. Exigência — colisão perdida em rodada interrompida: `src/core/bot.py:318` só envia o alerta após todas as fontes e `_mensagem_final` terminarem; uma exceção após uma colisão salta para o tratamento em `:323`, que envia apenas o alerta de exceção. A colisão acumulada não chega ao alerta do dia, em desacordo com SPEC-003:158 e o aceite para rodada com colisão. Garantir o envio do alerta também no encerramento por exceção após uma colisão, preservando o alerta de exceção e o limite diário; acrescentar teste pela entrada `executar`, com colisão real seguida de falha em fronteira, verificando ambos os alertas e a identificação da linha.
+
+Demais critérios: `src/core/bot.py:196,318,799-841` e os testes em `tests/test_concurso_bot.py:1015-1298` cobrem causa, identificadores, contagem e limite de cinco, limite diário por área, rodada limpa e reinício do sinal. O log original não foi alterado no diff. A frase histórica em SPEC-003:160-161 ficará defasada após integração; atualização normativa fica para o responsável pela spec.
+
+## Prova
+
+Primeiro `test:` 608e9d2, worktree destacado, `python -m pytest -q -k TestAlertaDeColisaoDeIdentidade`: 5 failed, 3 passed, 634 deselected; falhas por ausência do alerta, com colisões reais registradas no log. As três guardas nasceram verdes. O segundo par de commits está na ordem exigida; seu vermelho foi declarado pelo implementador, não foi repetido nesta revisão.
+
+Em worktree destacado da ponta, verifiquei `git diff --numstat` antes de cada teste de mutação e rodei `python -m pytest -q tests/test_concurso_bot.py -k TestAlertaDeColisaoDeIdentidade --tb=no`: trocar a causa 6 failed; fixar a contagem em 1, 2 failed; mudar o limite para 7, 1 failed; remover o limite diário, 1 failed; tornar o alerta global, 1 failed; emitir com lista vazia, 4 failed; registrar erro genérico no acumulador, 1 failed; remover o zeramento, 1 failed; trocar o texto do log, 1 failed. As mutações foram descartadas. A guarda de erro genérico existente só exercita erro de banco somente leitura e não cobre `IntegrityError` sem unicidade, como demonstra o teste exploratório descrito em Spec.
+
+## Padrões
+
+Conferidos `kanban/REGRAS.md`, glossário e ADR-0005. Nenhuma dependência nova ou chamada real de rede no diff; documentação em commits separados. O `chore:` inicial move um helper de relógio antes dos pares de TDD; é desvio de processo já commitado, sem exigir reescrita da história. Não identifiquei cheiro de código que mereça ticket separado.
+
+Desvios e riscos: as colisões são contadas por tentativa de escrita, inclusive repetições da mesma linha na rodada; o implementador registrou essa escolha. O comportamento anterior de card com id 0 após falha de escrita permanece fora deste ticket.
+Pendências: reparar registros já colididos e tratar renotificações nos tickets próprios; atualizar a frase histórica da SPEC após integração pelo responsável.
