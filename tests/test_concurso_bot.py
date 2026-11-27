@@ -882,6 +882,14 @@ CAUSA_DA_COLISAO = "Colisão de identidade"
 DIA_DA_COLISAO = date(2026, 11, 26)
 DIA_SEGUINTE = date(2026, 11, 27)
 
+# O alerta de excecao de sempre, escrito a mao a partir do texto que o bot
+# manda quando a varredura morre. Tem de sair igual nas rodadas interrompidas.
+ALERTA_DE_EXCECAO = (
+    "⚠️ <b>Falha na varredura - Tecnologia</b>\n\n"
+    "A varredura foi interrompida por um erro: lista nacional fora\n\n"
+    "<i>O bot segue tentando de hora em hora; este aviso não se repete hoje.</i>"
+)
+
 # (nome, pci_id) de cada item da porta do MCP.
 GASPAR_SC = ("Prefeitura de Gaspar - SC", "296001")
 BLUMENAU_SC = ("Prefeitura de Blumenau - SC", "296002")
@@ -1254,6 +1262,128 @@ class TestAlertaDeColisaoDeIdentidade:
         ]
         assert "• TI · Prefeitura de Gaspar - SC · pci_id 296001" in alertas[0]
         assert "• EDUCACAO · Prefeitura de Gaspar - SC · pci_id 296001" in alertas[1]
+
+    @staticmethod
+    def _lista_nacional_fora(mocker, base_config) -> None:
+        """Derruba a rodada na fonte seguinte a porta do MCP: a lista nacional.
+
+        E a falha na fronteira depois da colisao: a porta do MCP ja entregou os
+        itens, um deles colidiu, e a rodada morre antes do fim normal.
+        """
+        base_config["pci_nacional"] = True
+        nacional_cls = mocker.patch("src.core.bot.PciNacionalScraper")
+        nacional_cls.return_value.capturar_concursos.side_effect = RuntimeError(
+            "lista nacional fora"
+        )
+
+    def _rodada_interrompida(self, mock_deps, base_config, mocker, tmp_path, concurso=GASPAR_SC):
+        """Banco com o gatilho do outro escritor e a lista nacional fora.
+
+        Returns:
+            O duble da porta do MCP, para trocar qual concurso colida em cada
+            rodada.
+        """
+        caminho_banco, mcp = self._montar(
+            mock_deps, base_config, mocker, tmp_path, [_item_da_porta(concurso)]
+        )
+        _outro_escritor(caminho_banco)
+        self._lista_nacional_fora(mocker, base_config)
+        return mcp
+
+    def test_colisao_de_identidade_avisa_mesmo_em_rodada_interrompida(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """A colisao ja aconteceu quando a rodada morre: ela ainda chega ao alerta.
+
+        A colisao e de verdade (o gatilho do outro escritor) e a falha vem de
+        uma fronteira, a lista nacional do PCI. Sem o alerta a colisao ficaria
+        so no log, que e o que o R-97 existe para nao deixar acontecer. O
+        alerta de excecao sai como sempre, com o texto de sempre: a excecao
+        nao e engolida e a rodada fica marcada como falha.
+        """
+        self._rodada_interrompida(mock_deps, base_config, mocker, tmp_path)
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert bot.falhou is True
+        alertas = self._alertas(mock_deps)
+        assert len(alertas) == 1, "a colisao da rodada interrompida nao chegou ao alerta"
+        assert alertas[0].splitlines()[0] == f"🧩 <b>{CAUSA_DA_COLISAO} - Tecnologia</b>"
+        assert "<b>1</b> concurso <b>não foi gravado nesta rodada</b>" in alertas[0]
+        assert "• TI · Prefeitura de Gaspar - SC · pci_id 296001" in alertas[0]
+        assert "Este aviso não se repete hoje." in alertas[0]
+        # Primeiro a falha, que e a manchete; depois a colisao, que e o detalhe.
+        assert self._mensagens(mock_deps) == [ALERTA_DE_EXCECAO, alertas[0]]
+
+    def test_alertas_da_rodada_interrompida_saem_uma_vez_por_dia(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Os dois alertas da rodada interrompida nao se repetem no mesmo dia.
+
+        A rodada interrompida marca a area como falha, entao o catch-up de hora
+        em hora a repete, e a colisao volta com ela: cada rodada traz um
+        concurso novo que colide. Sem o limite diario seriam dois alertas por
+        hora.
+        """
+        mcp = self._rodada_interrompida(mock_deps, base_config, mocker, tmp_path)
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+
+        for concurso in (BLUMENAU_SC, TRE_PR):
+            mcp.capturar_concursos.return_value = [_item_da_porta(concurso)]
+            bot = ConcursoBot(base_config)
+            try:
+                bot.executar()
+            finally:
+                bot.db.fechar_conexao()
+
+        assert len(self._mensagens(mock_deps)) == 2, "um alerta de excecao e um de colisao por dia"
+
+        _dublar_o_dia(mocker, DIA_SEGUINTE)
+        mcp.capturar_concursos.return_value = [_item_da_porta(SETE_COLISOES[0])]
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        mensagens = self._mensagens(mock_deps)
+        assert [m.splitlines()[0] for m in mensagens] == [
+            "⚠️ <b>Falha na varredura - Tecnologia</b>",
+            f"🧩 <b>{CAUSA_DA_COLISAO} - Tecnologia</b>",
+        ] * 2
+        assert "• TI · TRF4 - Tribunal Regional Federal da 4ª Região · pci_id 296101" in mensagens[3]
+
+    def test_alerta_de_colisao_que_falha_nao_derruba_o_fim_da_rodada(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Se o alerta de colisao nao sai, a queda fica no log e nada mais cai.
+
+        O Telegram entrega o alerta de excecao e cai no de colisao. A excecao
+        nao pode passar dai: o `MultiAreaRunner` roda as areas em sequencia sem
+        isolar uma da outra, e ela derrubaria as seguintes. O alerta de excecao
+        ja tinha saido, e a queda deste fica registrada, em vez de silencio.
+        """
+        self._rodada_interrompida(mock_deps, base_config, mocker, tmp_path)
+        mock_deps["notifier"].notificar.side_effect = [True, RuntimeError("telegram fora")]
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="ConcursoBot"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        assert bot.falhou is True
+        assert self._mensagens(mock_deps) == [ALERTA_DE_EXCECAO]
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any(
+            "o alerta de colisao de identidade nao saiu" in m and "telegram fora" in m
+            for m in erros
+        )
 
     def test_erro_generico_do_banco_nao_vira_alerta_de_colisao(
         self, mock_deps, base_config, mocker, tmp_path, caplog
