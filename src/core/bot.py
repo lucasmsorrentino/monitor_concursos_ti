@@ -331,6 +331,7 @@ class ConcursoBot:
                 f"A varredura foi interrompida por um erro: {html.escape(str(e)[:300])}\n\n"
                 f"<i>O bot segue tentando de hora em hora; este aviso não se repete hoje.</i>"
             )
+            self._alertar_colisoes_da_rodada_interrompida()
 
     @staticmethod
     def _politica_de(config: dict) -> Politica:
@@ -840,6 +841,29 @@ class ConcursoBot:
             + "\n\n<i>Este aviso não se repete hoje.</i>",
             por_area=True,
         )
+
+    def _alertar_colisoes_da_rodada_interrompida(self) -> None:
+        """Avisa a colisao de uma rodada que morreu por excecao.
+
+        A colisao ja aconteceu quando a rodada morre: o banco recusou a escrita
+        e o log nomeado do R-86 ja saiu. Sem este aviso ela ficaria so nesse
+        log, que e o que o R-97 existe para impedir, e a linha afetada passaria
+        a rodada sem gravar sem ninguem saber.
+
+        Vem depois do alerta de excecao, que nao depende deste, e nunca
+        levanta: o `MultiAreaRunner` roda as areas em sequencia sem isolar uma
+        da outra, entao uma excecao aqui derrubaria as seguintes. Se o envio
+        falhar, a falha vai para o log, com as colisoes, em vez de silencio.
+        """
+        try:
+            self._alertar_colisoes_de_identidade()
+        except Exception as e:
+            self.logger.error(
+                f"❌ [{self.area_name}] o alerta de colisao de identidade nao saiu "
+                f"na rodada interrompida: {e}. As colisoes desta rodada estao no "
+                f"log do servidor, como COLISAO DE IDENTIDADE.",
+                exc_info=True,
+            )
 
     def _alerta_uma_vez_por_dia(self, tipo: str, mensagem: str, por_area: bool = True) -> None:
         """Envia a mensagem no maximo uma vez por dia, por area e por tipo.
