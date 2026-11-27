@@ -948,7 +948,12 @@ class ConcursoBot:
         except OSError:
             pass  # marcador ilegivel nunca pode impedir o alerta
 
-        self._notificar(mensagem)
+        if not self._notificar(mensagem):
+            self.logger.warning(
+                f"Alerta {tipo!r} de [{self.area_name}] nao foi entregue; "
+                f"a proxima rodada tenta de novo."
+            )
+            return
 
         try:
             os.makedirs(LOG_DIR, exist_ok=True)
