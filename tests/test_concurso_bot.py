@@ -1172,6 +1172,40 @@ class TestAlertaDeColisaoDeIdentidade:
 
         assert len(self._alertas(mock_deps)) == 2
 
+    def test_contador_de_colisao_zera_entre_rodadas(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Rodada com colisao seguida de rodada limpa nao alerta na segunda.
+
+        O mesmo bot roda as tres rodadas, com o mesmo manager: e o unico jeito
+        de o sinal de uma rodada sobreviver ate a seguinte. E o dia muda entre
+        a segunda e a terceira, para o limite diario nao ser o que cala o
+        alerta: o que o cala e a rodada comecar com o sinal zerado.
+        """
+        caminho_banco, mcp = self._montar(
+            mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)]
+        )
+        _dublar_o_dia(mocker, DIA_DA_COLISAO)
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()      # grava o Gaspar, sem colisao
+
+            _outro_escritor(caminho_banco)
+            mcp.capturar_concursos.return_value = [
+                _item_da_porta(GASPAR_SC), _item_da_porta(BLUMENAU_SC),
+            ]
+            bot.executar()      # o Gaspar e so refresh; o Blumenau colide
+            assert len(self._alertas(mock_deps)) == 1
+
+            _dublar_o_dia(mocker, DIA_SEGUINTE)
+            mcp.capturar_concursos.return_value = [_item_da_porta(GASPAR_SC)]
+            bot.executar()      # rodada limpa, no dia seguinte
+        finally:
+            bot.db.fechar_conexao()
+
+        assert len(self._alertas(mock_deps)) == 1
+        assert self._mensagens(mock_deps)[-1].startswith("✅ <b>Varredura Concluída</b>")
+
     def test_alerta_de_colisao_e_por_area_nao_global(
         self, mock_deps, base_config, mocker, tmp_path
     ):
