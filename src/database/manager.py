@@ -73,6 +73,10 @@ por outro escritor entre a busca e a escrita) e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
 que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
 O bot zera a lista no comeco de cada rodada. Nunca engolida.
+O log nomeado sai para todo `sqlite3.IntegrityError`, que o SQLite levanta
+tambem por NOT NULL, CHECK e gatilho; a lista e mais estreita que o log: so
+entra a escrita que o proprio erro acusa como violacao de unicidade, porque
+o alerta fala de duplicidade de identidade.
 
 Preservar o `id` importa: ele vai no `callback_data` dos botoes do Telegram,
 entao trocar de id invalida os botoes de mensagens ja enviadas.
@@ -554,7 +558,10 @@ class DatabaseManager:
             int: `id` da linha (nova ou existente), ou 0 em erro. Colisao de
                 identidade tambem entra em :attr:`colisoes_de_identidade`, para
                 o alerta de fim de rodada; erro generico de escrita, nao, porque
-                e outra causa.
+                e outra causa. Colisao, aqui, e a escrita que o proprio erro
+                acusa como violacao de unicidade (`UNIQUE constraint failed`):
+                outro `sqlite3.IntegrityError` (NOT NULL, CHECK, gatilho) sai
+                no log com o mesmo nome e fica fora da lista e do alerta.
         """
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
         # le como ausente, e o COALESCE do UPDATE apagaria o pci_id gravado.

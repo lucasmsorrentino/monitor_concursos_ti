@@ -188,6 +188,11 @@ class ConcursoBot:
             8. Com ``resumo_filtrados == "semanal"``, o resumo do que o filtro
                salarial silenciou nos ultimos 7 dias, uma vez por semana ISO
                — ver ``_enviar_resumo_semanal``.
+
+        Essa ordem vale para a rodada que termina normal. Se ela morre por
+        excecao no meio, sai o alerta de excecao e, tendo havido colisao ate
+        ali, o de colisao logo depois — ver
+        ``_alertar_colisoes_da_rodada_interrompida``.
         """
         self.logger.info(f"🔍 Iniciando captura de novos editais para area [{self.area_name}]...")
 
@@ -809,6 +814,12 @@ class ConcursoBot:
         de uma area, e quem for agir precisa saber qual. Nao marca ``falhou``:
         retry nao conserta conflito de identidade, e marcar faria o catch-up
         repetir a rodada inteira a cada hora por um problema de dado.
+
+        Entra na lista so a escrita que o erro do banco acusa como violacao de
+        unicidade (ver ``DatabaseManager.atualizar_concurso``). Chamada nos
+        dois fins de rodada: na que termina normal, logo depois da mensagem
+        final; na que morre por excecao, pela
+        :meth:`_alertar_colisoes_da_rodada_interrompida`.
         """
         colisoes = self.db.colisoes_de_identidade
         if not colisoes:
