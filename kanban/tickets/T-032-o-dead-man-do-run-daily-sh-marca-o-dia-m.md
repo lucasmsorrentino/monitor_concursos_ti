@@ -1,0 +1,103 @@
+---
+id: T-032
+titulo: O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
+tipo: bug
+nivel: P+
+status: backlog
+repo: principal
+spec: [SPEC-003, R-103]
+depende_de: [T-024]
+toca: [scripts/run_daily.sh]
+recursos: []
+afinidade:
+retornos: 0
+---
+# T-032 · O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
+
+## Contexto
+
+O dead-man switch e o aviso que existe para dizer uma coisa so: **o monitor parou de rodar**. Se ele se
+perde, ninguem descobre que nao ha mais varredura, porque todos os outros avisos vem de dentro da varredura
+que nao esta acontecendo.
+
+E ele se perde. Em `scripts/run_daily.sh`, a funcao `alerta_atraso` manda a mensagem com
+`curl -s -m 20 -o /dev/null ... || true`, e o chamador grava o marcador do dia na linha seguinte, sem olhar o
+resultado:
+
+```
+alerta_atraso "$DIAS" "$ULTIMO"
+echo "$HOJE" > "$DEAD_MAN_MARK"
+```
+
+Tres coisas erradas, somadas:
+
+1. **O `curl` nao tem `-f`.** Sem ele, uma resposta HTTP 400 ou 404 da API do Telegram (token errado, chat
+   errado, bot bloqueado) sai com codigo 0, ou seja, le como sucesso.
+2. **O `|| true` engole** qualquer falha que sobrasse, inclusive queda de rede e o timeout de 20s.
+3. **O marcador e gravado de qualquer jeito.** Entao o aviso daquele dia esta queimado: a proxima rodada ve o
+   marcador com a data de hoje e nao tenta mais.
+
+Resultado: num dia em que a rede do notebook oscilou ou o token caducou, o Lucas nao recebe o aviso de que o
+monitor esta parado, e nao recebe de novo no mesmo dia. E o pior cenario possivel para este aviso em
+particular, porque o silencio dele e indistinguivel de «esta tudo bem».
+
+Achado pelo implementador do freio, em 27/11/2026, ao consertar exatamente o mesmo defeito no bot (R-103:
+alerta que nao foi entregue nao conta como entregue). Conferido na linha pelo arquiteto. O bot ja esta
+consertado; este e o mesmo defeito no unico lugar do projeto que nao tem suite para proteger.
+
+## Critério de aceite
+
+- [ ] A reproducao vem **primeiro** e e medida: com o envio falhando, hoje o marcador fica com a data de hoje
+      e o codigo de saida da funcao e `0`
+- [ ] O marcador do dead-man e gravado **somente** quando o envio deu certo
+- [ ] «Deu certo» e verificado de verdade: `curl -f` e a resposta da API dizendo `"ok":true`. Codigo de saida
+      `0` sozinho nao basta, porque sem `-f` o `curl` devolve `0` em HTTP 4xx
+- [ ] Envio que falha deixa uma linha no log dizendo que o aviso nao saiu e por que, e **nao** grava o
+      marcador, para a rodada seguinte do mesmo dia tentar de novo
+- [ ] Nada mais do `run_daily.sh` muda de comportamento: o `flock`, o marcador de sucesso, o calculo dos dias
+      e o fail-open do marcador ilegivel ficam como estao
+- [ ] Token ou chat ausentes continuam saindo em silencio pelo `return 0` que ja existe, **sem** gravar o
+      marcador: nao ha o que entregar, e nao se queima o dia
+- [ ] Nenhum segredo entra no repo, no log ou na saida do teste
+
+## Plano de testes
+
+Nao ha suite de shell neste projeto, e **nao e para criar uma**: sem dependencia nova. Entao o oraculo e
+medicao manual, feita por voce, com os numeros no relatorio, e o criterio de prova e o laco vermelho do tipo
+`bug`: a reproducao falha antes e passa depois.
+
+Como reproduzir sem mandar mensagem para ninguem e sem usar o token do Lucas:
+
+- Monte um `env_file` de mentira numa pasta temporaria, com um token sintaticamente valido mas falso e um
+  `chat_ids` qualquer. A API responde HTTP 404 com `{"ok":false,...}` e **nada e enviado**. Esse e o caso que
+  prova o item do `-f`.
+- Para o caso sem rede, aponte o envio para `http://127.0.0.1:1/`, que recusa a conexao na hora. Isso exige
+  que a URL base saia de uma variavel com o valor de hoje como padrao; se voce achar jeito melhor de forcar a
+  falha sem tocar na URL, proponha no relatorio e justifique.
+- Em cada caso, meca e relate: codigo de saida da funcao, se o arquivo do marcador existe, o que tem dentro,
+  e a linha que foi para o log.
+- Meca tambem o caso de sucesso, para nao consertar a falha quebrando o caminho bom. Use um servidor local
+  que devolva `{"ok":true}` (`python -m http.server` nao serve, porque precisa responder JSON; um
+  `nc -l` com resposta fixa ou um script de uma linha com `http.server` bastam) ou explique como provou.
+
+## Fora do escopo
+
+- **O `install_schedule.*`.** As regras do projeto proibem toca-lo sem o ticket pedir, e este nao pede.
+- **Mexer no bot.** O mesmo defeito ja foi consertado la, pelo R-103.
+- **Mandar o aviso por outro canal** (e-mail, segundo chat) se o Telegram falhar. Seria bom e e outro
+  assunto, maior que este.
+- **Criar infraestrutura de teste de shell.**
+
+## Notas do arquiteto
+
+Por que P+ e nao P−: a mudanca e de poucas linhas, mas nao tem rede de seguranca nenhuma. Todo o risco esta
+em medir certo, e o `run_daily.sh` e o arquivo que a producao executa sem ninguem olhando, de madrugada. Erre
+aqui e a varredura para de rodar.
+
+**Nao refatore o `run_daily.sh`.** Ele e curto e esta correto no resto. Mexa so no caminho do dead-man.
+
+**Nao use o token do Lucas para provar nada.** Token falso e servidor local bastam, e a regra do projeto e
+clara: segredo nunca entra no repo nem no log.
+
+Dependencia: e de ordem, nao de codigo. O conserto do bot (R-103) entra primeiro para que o requisito esteja
+escrito e integrado quando este ticket citar.
