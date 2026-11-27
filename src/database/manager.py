@@ -143,6 +143,10 @@ class DatabaseManager:
         self.db_path = db_path
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=10.0)
         self.conn.row_factory = sqlite3.Row
+        # Escritas que bateram na unicidade, com area, nome e pci_id, para o
+        # alerta de fim de rodada do bot (SPEC-003, R-97). Lista, e nao
+        # booleano: o alerta precisa nomear as linhas que ficaram sem gravar.
+        self.colisoes_de_identidade: list[dict] = []
         self._ensure_schema()
 
     def _ensure_schema(self):
@@ -610,6 +614,10 @@ class DatabaseManager:
                 f"COLISAO DE IDENTIDADE nao resolvida na area {self.area}: "
                 f"nome={nome!r} pci_id={pci_id!r} link={link!r}. "
                 f"O concurso NAO foi gravado nesta rodada. ({e})"
+            )
+            # O log fica no servidor; esta linha e a que chega ao alerta do dia.
+            self.colisoes_de_identidade.append(
+                {"area": self.area, "nome": nome, "pci_id": pci_id}
             )
             return 0
         except sqlite3.Error as e:

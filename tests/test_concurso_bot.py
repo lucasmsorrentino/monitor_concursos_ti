@@ -44,6 +44,8 @@ def mock_deps(mocker, tmp_path):
     db.buscar_registro.return_value = None
     # Default: upsert retorna id=42.
     db.atualizar_concurso.return_value = 42
+    # Default: nenhuma colisao de identidade nesta rodada.
+    db.colisoes_de_identidade = []
 
     return {
         "scraper": scraper, "db": db, "ai": ai, "notifier": notifier,
