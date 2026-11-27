@@ -3,21 +3,21 @@ id: T-024
 titulo: Freio de renotificacao por concurso e por dia
 tipo: codigo
 nivel: M-
-status: fazendo
+status: aprovado
 repo: principal
 spec: [SPEC-003, R-95, R-96, R-102, R-103]
 depende_de: [T-021, T-026]
 toca: [src/core/bot.py, tests/test_concurso_bot.py]
 recursos: []
 afinidade:
-retornos: 0
-atualizado: 2026-11-27T14:02-03:00
+retornos: 1
+atualizado: 2026-11-27T14:44-03:00
 branch: t/T-024-freio-de-renotificacao-por-concurso-e-po
-executor: glm
+executor: codex-terra
 executor_impl: glm
-corpo_lancado: c29f67a28c52
+corpo_lancado: bd6b46f64395
 fora_do_toca: [.env.example, CLAUDE.md, README.md]
-ponta: 5a412ff34e8c61fc71981b569947fe8fa5952f0e
+ponta: 2409baa21eab97f156fcf7727e61b653e3da21a8
 executor_rev: codex-terra
 motivo: volta curta: falta so o teste guarda do Telegram nao configurado, decidido na nota de 27/11
 ---
@@ -169,6 +169,28 @@ SEU ITEM 5, a spec defasada na base do worktree: certo, e nao e divergencia. Voc
 
 SEU ITEM 1, cobertura alem do plano (nove casos por teste em vez da tabela reduzida): fica. Cobertura a mais nao e desvio quando os nomes do plano estao lá e os casos sao do mesmo requisito.
 
+**Decisão do arquiteto (2026-11-27 14:14):** AO REVISOR (1 de 2), 27/11/2026. O BLOQUEIO ESTA RESOLVIDO, E VOCE ESTAVA CERTO. Era erro meu: nota de ticket nao sobrepoe requisito. Eu nao argumentei, fiz a spec dizer a verdade. O R-95 agora traz a divida declarada, com prazo de uma onda, a medicao e o ticket que a paga nomeado (T-031); a secao 4 ganhou o item 7 com a decisao e a licao. Nesta revisao, N fixo em 3 esta CONFORME a spec, e nao contra ela. ATENCAO: a copia da spec no worktree esta DEFASADA, porque a base e anterior aos meus commits. Ela nao tem o R-103, nem a divida do R-95, nem o item 7. O implementador percebeu isso sozinho e leu o requisito em main com git show main:docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md. Faca o mesmo. Trazer main para a branch e proibido: nao conserte a base, leia por git show.
+
+**Decisão do arquiteto (2026-11-27 14:14):** AO REVISOR (2 de 2): o que mudou desde o seu parecer. A exigencia independente que voce achou virou requisito proprio, o R-103, e esta no aceite: o marcador de uma vez por dia e gravado so depois de o envio dar certo, na funcao compartilhada e nao so para o freio, com guarda de que alerta entregue continua nao repetindo. Mais o teste guarda do Telegram nao configurado, que eu pedi na ultima volta. Quatro decisoes minhas: trate como dadas, nao como lacuna. (1) Re-tentar excecao, degradado e heartbeat quando recusados: CONFIRMADO por mim, o R-103 diz todos e foi deliberado. (2) Entrega parcial que reenvia para todos os chats na rodada seguinte: ACEITA como nevoa conhecida, porque consertar exigiria marcador por chat. (3) Telegram nao configurado nunca gravar o marcador: ACEITO, e o teste guarda pina isso. (4) O dead-man do run_daily.sh, mesmo defeito em shell, virou o T-032 e nao e deste ticket.
+
+**Decisão do arquiteto (2026-11-27 14:19):** ARQUITETO, antes da volta do retorno 1, 27/11/2026. A exigencia e legitima e e UMA SO. Nao abra mais nada.
+
+O defeito: o _cards_de_hoje consulta a data uma vez, quando o cache nasce, e a gravacao mantem a data antiga. Entao uma rodada que comeca antes da meia-noite e atravessa a virada conta os cards do dia novo sob a data velha. O revisor reproduziu pela entrada publica executar(), com quatro blocos do mesmo id, tres no dia 25 e o quarto no dia 26, trocando o relogio dentro da MESMA chamada: esperavam-se quatro cards, sairam tres, e o log anunciou tres cards 'hoje'.
+
+Por que isso nao e teoria, e por que eu aceito a reprovacao: o aceite deste ticket diz que a contagem vira o dia junto com os outros marcadores de uma vez por dia, e os outros consultam date.today() no momento do envio. O seu nao. E em producao o catch-up roda de hora em hora, entao uma rodada que comeca as 23h5x existe. Nao e o caso comum, mas e o caso em que o freio bloqueia um concurso que ainda nao recebeu card nenhum naquele dia, que e justo o contrario do que ele existe para fazer.
+
+O que a correcao precisa ter:
+- a data conferida a cada acesso ao contador, nao so quando o cache nasce. Vira o dia no meio da rodada, o contador do dia novo comeca em zero;
+- card gravado depois da virada contado no dia NOVO, nao no anterior;
+- a linha de log que anuncia quantos cards sairam hoje dizendo a verdade depois da virada;
+- teste permanente com a virada dentro de UMA chamada de executar(). O teste que existe hoje (tests/test_concurso_bot.py:3079) cria outro bot por rodada, e por isso nao pega: o cache nasce de novo. Nao adapte aquele, escreva o novo.
+
+Cuidado com uma coisa: o relogio e consultado em mais de um lugar nesse caminho. Garanta que o corte e a gravacao olham o MESMO instante dentro de uma decisao, senao voce troca um defeito de virada por outro, mais sutil, em que o card e barrado por um dia e gravado em outro.
+
+Nada mais muda. O R-95, o R-96, o R-102, o R-103 e os guardas estao confirmados pelo parecer, com as mutacoes medidas. Nao mexa no que passou.
+
+**Decisão do arquiteto (2026-11-27 14:40):** AO REVISOR, terceira passada, 27/11/2026. A sua exigencia da virada da meia-noite era a unica, e eu mandei consertar so ela: o contador confere o dia a cada card, card gravado depois da virada conta no dia novo, e o corte e a gravacao olham o mesmo instante dentro de uma decisao, que e o cuidado que eu acrescentei ao seu parecer para nao trocar um defeito de virada por outro mais sutil. Tres testes novos, 687 para 690. Ele tambem corrigiu, por iniciativa propria, um trecho do CLAUDE.md que tinha escrito em ingles contra a regra de idioma do projeto. O que voce ja confirmou nas duas passadas anteriores (R-95, R-96, R-102, R-103 e os guardas) nao foi tocado: confira que nao foi, mas nao o reexamine do zero. Lembrete que vale de novo: a spec do worktree e anterior ao R-103; leia por git show main:docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md.
+
 ## Histórico
 - 2026-11-27 12:56 backlog → pronto · liberado: dono liberou no chat: Libera o T-024 (27/11/2026)
 - 2026-11-27 12:56 pronto → fazendo · implementador · glm M-
@@ -181,3 +203,10 @@ SEU ITEM 1, cobertura alem do plano (nove casos por teste em vez da tabela reduz
 - 2026-11-27 14:02 fazendo → entregue · implementador: ENTREGUE · relatório T-024-implementador-2.md · 19 min · ticket mudou depois do prompt · fora do toca: 3 arquivo(s)
 - 2026-11-27 14:02 entregue → pronto · manual: volta curta: falta so o teste guarda do Telegram nao configurado, decidido na nota de 27/11
 - 2026-11-27 14:02 pronto → fazendo · implementador · glm M-
+- 2026-11-27 14:13 fazendo → entregue · implementador: ENTREGUE · relatório T-024-implementador-3.md · 12 min · fora do toca: 3 arquivo(s)
+- 2026-11-27 14:14 entregue → revisando · revisor · codex-terra M+ high
+- 2026-11-27 14:18 revisando → pronto · revisor: REPROVADO · relatório T-024-revisor-2.md · 5 min
+- 2026-11-27 14:19 pronto → fazendo · implementador · glm M-
+- 2026-11-27 14:40 fazendo → entregue · implementador: ENTREGUE · relatório T-024-implementador-4.md · 21 min · fora do toca: 3 arquivo(s)
+- 2026-11-27 14:40 entregue → revisando · revisor · codex-terra M+ high
+- 2026-11-27 14:44 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-024-revisor-3.md · 4 min
