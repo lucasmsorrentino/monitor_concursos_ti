@@ -946,6 +946,27 @@ def _outro_escritor(caminho_banco: str) -> None:
     conn.close()
 
 
+def _validacao_que_aborta(caminho_banco: str) -> None:
+    """Gatilho que aborta cada INSERT com erro de integridade, sem unicidade.
+
+    O `RAISE(ABORT, ...)` chega ao Python como `sqlite3.IntegrityError`, a
+    mesma classe da colisao de identidade, mas a mensagem nao acusa
+    unicidade nenhuma: e outra causa, como um NOT NULL ou um CHECK, vestindo
+    a mesma excecao.
+    """
+    conn = sqlite3.connect(caminho_banco)
+    conn.execute(
+        """
+        CREATE TRIGGER validacao BEFORE INSERT ON editais
+        BEGIN
+            SELECT RAISE(ABORT, 'falha de validacao');
+        END
+        """
+    )
+    conn.commit()
+    conn.close()
+
+
 def _plantar_linhas(caminho_banco: str, linhas) -> None:
     """Monta no banco um estado que a escrita de hoje nao produz sozinha.
 
@@ -1257,6 +1278,37 @@ class TestAlertaDeColisaoDeIdentidade:
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert any("erro ao salvar dados no banco" in m.lower() for m in erros)
         assert not any("colisao de identidade" in m.lower() for m in erros)
+        assert self._alertas(mock_deps) == []
+
+    def test_erro_de_integridade_sem_unicidade_nao_vira_alerta_de_colisao(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """Guarda: `IntegrityError` que nao e de unicidade e outra causa.
+
+        O gatilho aborta a escrita com erro de integridade, sem violacao de
+        unicidade nenhuma: nao houve colisao, o concurso nao foi gravado por
+        outro motivo. O log nomeado de sempre sai para todo erro de
+        integridade, e o alerta de colisao nao sai: ele avisaria uma
+        duplicidade que nao aconteceu.
+        """
+        _validacao_que_aborta(
+            self._montar(mock_deps, base_config, mocker, tmp_path, [_item_da_porta(GASPAR_SC)])[0]
+        )
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                bot.executar()
+        finally:
+            bot.db.fechar_conexao()
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert any(
+            "COLISAO DE IDENTIDADE nao resolvida na area TI: "
+            "nome='Prefeitura de Gaspar - SC' pci_id='296001'" in m
+            and "falha de validacao" in m
+            for m in erros
+        )
         assert self._alertas(mock_deps) == []
 
     def test_conflito_de_nome_resolvido_nao_vira_alerta_de_colisao(
