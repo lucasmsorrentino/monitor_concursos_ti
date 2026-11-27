@@ -13,6 +13,7 @@ import pytest
 from src.core.bot import ConcursoBot
 from src.database.manager import DatabaseManager as BancoReal
 from src.intelligence.langchain_unit import IntelligenceUnit
+from src.notifiers.telegram import TelegramNotifier
 from src.scrapers.pci_mcp_scraper import URL_SERVIDOR
 from src.utils import saude_fontes
 
@@ -3341,3 +3342,50 @@ class TestAlertaNaoEntregueNaoContaComoEntregue:
         self._hoje(mocker, DIA_DEPOIS_DO_LACO)
         _rodar(base_config, rodadas=rodadas_ate_o_alerta + 1)
         assert (telegram.tentativas, telegram.entregues) == (2, 2)
+
+    @pytest.mark.parametrize(
+        "config_do_telegram",
+        [
+            pytest.param({"token": ""}, id="sem_token"),
+            pytest.param({"chat_id": None, "chat_ids": []}, id="sem_chat"),
+        ],
+    )
+    def test_telegram_nao_configurado_nao_grava_marcador_e_nao_manda_nada(
+        self, mock_deps, base_config, mocker, config_do_telegram
+    ):
+        """Guarda: sem token ou sem chat, nada sai, nada fica marcado e falha.
+
+        O Telegram nao configurado recusa todo envio, e envio recusado nao
+        grava o marcador do dia (R-103). Entao, num dia quieto, as rodadas
+        tentam o heartbeat de novo e nenhuma entrega: nao sai mensagem,
+        ninguem marca o dia e todas ficam `falhou`. E o efeito aceito de o
+        notifier nao distinguir "recusado" de "nao configurado": nessa
+        configuracao o bot nao avisa nada de qualquer jeito. A guarda impede
+        que isso mude sem alguem decidir.
+        """
+        # O notifier e o de verdade: quem recusa por nao estar configurado e
+        # o `TelegramNotifier`, e o duble do `mock_deps` entregaria tudo.
+        mocker.patch("src.core.bot.TelegramNotifier", TelegramNotifier)
+        # A fronteira do Telegram, observada dos dois lados: o que o bot
+        # entregou ao notifier e o que chegou a API.
+        tentativas = mocker.spy(TelegramNotifier, "notificar")
+        post = mocker.patch("src.notifiers.telegram.requests.post")
+        _heartbeat(mock_deps, base_config, mocker)
+        base_config.update(config_do_telegram)
+        self._hoje(mocker, DIA_DO_LACO)
+
+        # Uma rodada por bot, como o cron faz (ver `_rodar`); o `falhou` e
+        # lido no bot de cada rodada.
+        falhou_por_rodada = []
+        for _ in range(2):
+            bot = ConcursoBot(base_config)
+            bot.executar()
+            falhou_por_rodada.append(bot.falhou)
+
+        # Nenhuma mensagem chegou ao Telegram...
+        post.assert_not_called()
+        # ...mas as duas rodadas tentaram: se a primeira tivesse gravado o
+        # marcador, a segunda nem tentaria.
+        assert tentativas.call_count == 2
+        # E as duas ficam marcadas como falha.
+        assert falhou_por_rodada == [True, True]
