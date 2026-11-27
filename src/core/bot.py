@@ -187,6 +187,10 @@ class ConcursoBot:
         """
         self.logger.info(f"🔍 Iniciando captura de novos editais para area [{self.area_name}]...")
 
+        # O sinal de colisao de identidade e da rodada que comeca: nada vaza
+        # da rodada anterior para o alerta do fim.
+        self.db.zerar_colisoes_de_identidade()
+
         # Processa cliques pendentes antes do scraping — nao deve travar a varredura.
         self._processar_callbacks_telegram()
 

@@ -146,6 +146,7 @@ class DatabaseManager:
         # Escritas que bateram na unicidade, com area, nome e pci_id, para o
         # alerta de fim de rodada do bot (SPEC-003, R-97). Lista, e nao
         # booleano: o alerta precisa nomear as linhas que ficaram sem gravar.
+        # O bot zera no comeco de cada rodada.
         self.colisoes_de_identidade: list[dict] = []
         self._ensure_schema()
 
@@ -624,6 +625,15 @@ class DatabaseManager:
             self.conn.rollback()
             self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
             return 0
+
+    def zerar_colisoes_de_identidade(self) -> None:
+        """Esvazia as colisoes acumuladas. O bot chama no comeco de cada rodada.
+
+        O sinal e da rodada, nao do manager: sem o zeramento, uma colisao de
+        hoje voltaria ao alerta de amanha, dizendo que um concurso ficou sem
+        gravar numa rodada em que ele nem apareceu.
+        """
+        self.colisoes_de_identidade.clear()
 
     def _resolver_nome_sem_colisao(
         self,
