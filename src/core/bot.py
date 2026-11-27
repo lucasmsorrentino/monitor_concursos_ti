@@ -171,17 +171,21 @@ class ConcursoBot:
         """Executa um ciclo completo de monitoramento.
 
         Fluxo:
-            1. Processa callbacks pendentes do Telegram (cliques em ⭐/❌).
-            2. Cada fonte configurada devolve candidatos. O Gran devolve blocos
+            1. Zera o sinal de colisao de identidade: o alerta do fim e so
+               desta rodada.
+            2. Processa callbacks pendentes do Telegram (cliques em ⭐/❌).
+            3. Cada fonte configurada devolve candidatos. O Gran devolve blocos
                de HTML, que passam pelo filtro de palavras e pela extracao da
                ``IntelligenceUnit``; o PCI devolve dados ja estruturados.
-            3. Matriz de decisao por concurso — ver ``_decidir_e_notificar``.
-            4. Mensagem final: alerta se a varredura ficou cega ou se muitos
+            4. Matriz de decisao por concurso — ver ``_decidir_e_notificar``.
+            5. Mensagem final: alerta se a varredura ficou cega ou se muitos
                blocos se perderam na extracao; caso contrario heartbeat. A
                cegueira por falta de materia-prima (0 blocos do Gran) so vale
                quando nem a pagina de cargo nem a porta do MCP estao ligadas.
-            5. Aviso por fonte doente, quando o agregado ficou quieto.
-            6. Com ``resumo_filtrados == "semanal"``, o resumo do que o filtro
+            6. Alerta de colisao de identidade, se alguma escrita bateu na
+               unicidade do banco — ver ``_alertar_colisoes_de_identidade``.
+            7. Aviso por fonte doente, quando o agregado ficou quieto.
+            8. Com ``resumo_filtrados == "semanal"``, o resumo do que o filtro
                salarial silenciou nos ultimos 7 dias, uma vez por semana ISO
                — ver ``_enviar_resumo_semanal``.
         """

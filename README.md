@@ -185,6 +185,7 @@ filtrado nunca chega à matriz e nunca notifica.
 | Perda de ≥ 20% dos blocos na extração via IA | Dispara alerta **🚨 Extração Degradada** e retorna exit code `1` (para retry horário) |
 | Varredura sem candidatos válidos (em alvo não filtrado) | Dispara alerta **⚠️ Varredura Cega** (rate-limited a 1x/dia) |
 | Uma porta específica não retornou itens ou está congelada há >21 dias | Dispara alerta **🕳️ Porta sem retorno** ou **🧊 Porta parada** apontando a URL exata |
+| Escrita que bateu na unicidade do banco (colisão de identidade) | Dispara alerta **🧩 Colisão de identidade** com a contagem e até 5 linhas afetadas, por área, nome e `pci_id` (1x por dia, por área); a rodada segue normal, sem retry horário |
 | Rodada concluída sem novidades e portas saudáveis | Envia heartbeat **✅ Varredura Concluída** (1x por dia por área) |
 
 ---
@@ -335,7 +336,7 @@ pytest
 
 | Arquivo de Teste | Escopo Coberto |
 |---|---|
-| `test_concurso_bot.py` | Fluxo ponta a ponta: 4 portas, matriz de decisão por fase, elegibilidade e selo no card, resumo semanal, listagem morta, 1ª carga por UF, extração degradada, alertas de saúde e dry-run |
+| `test_concurso_bot.py` | Fluxo ponta a ponta: 4 portas, matriz de decisão por fase, elegibilidade e selo no card, resumo semanal, listagem morta, 1ª carga por UF, extração degradada, alertas de saúde, alerta de colisão de identidade e dry-run |
 | `test_pci_mcp_scraper.py` | Porta do MCP: união por `id`, mapeamento do item, leitura de JSON e SSE, truncamento e termo que falha sem parar a rodada (rede nunca é tocada: resposta gravada como fixture) |
 | `test_pci_scraper.py` | Parsing determinístico de `/cargos/<slug>`, deduplicação intra-rodada por `pci_id`, extração de prazo na notícia (`enriquecer`) |
 | `test_pci_nacional_scraper.py` | Parsing de `/concursos/nacional/`, precedência da janela de inscrição sobre o verbo do título, montagem de bloco para IA |

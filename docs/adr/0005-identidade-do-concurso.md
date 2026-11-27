@@ -52,7 +52,9 @@ e nenhum fallback mais fraco pode dizer que e. Vale nos tres fallbacks.
 - Escrita que, mesmo assim, bate na unicidade e logada como erro com nome proprio, `COLISAO DE IDENTIDADE`,
   com area, nome, `pci_id` e link. Nunca vira silencio (R-86). Com as regras acima, a busca resolve toda
   colisao que enxerga; a que sobra e a linha gravada por outro escritor entre a busca e a escrita. O alerta
-  do dia para esse erro, a outra metade do requisito na SPEC-003, sai em entrega separada, no `bot.py`.
+  do dia para esse erro (R-97), a outra metade do requisito na SPEC-003, veio em entrega separada: no fim da
+  rodada o `bot.py` le as colisoes que o banco acumulou e avisa no chat da area, uma vez por dia, com a
+  contagem e ate cinco linhas por area, nome e `pci_id`.
 
 ### Nome da linha casada: conservador, sem fusao (R-99)
 

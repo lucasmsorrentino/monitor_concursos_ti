@@ -70,7 +70,9 @@ e o conflito e logado como `COLISAO DE NOME`. Nenhum caminho funde ou apaga
 linha (SPEC-003, R-99): a regra de fusao espera a tabela de decisao do R-100
 na ADR-0005. Escrita que, mesmo assim, bate na unicidade (uma linha gravada
 por outro escritor entre a busca e a escrita) e logada como
-`COLISAO DE IDENTIDADE`, nunca engolida.
+`COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
+que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
+O bot zera a lista no comeco de cada rodada. Nunca engolida.
 
 Preservar o `id` importa: ele vai no `callback_data` dos botoes do Telegram,
 entao trocar de id invalida os botoes de mensagens ja enviadas.
@@ -541,7 +543,10 @@ class DatabaseManager:
         preserva a decisao gravada.
 
         Returns:
-            int: `id` da linha (nova ou existente), ou 0 em erro.
+            int: `id` da linha (nova ou existente), ou 0 em erro. Colisao de
+                identidade tambem entra em :attr:`colisoes_de_identidade`, para
+                o alerta de fim de rodada; erro generico de escrita, nao, porque
+                e outra causa.
         """
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
         # le como ausente, e o COALESCE do UPDATE apagaria o pci_id gravado.
