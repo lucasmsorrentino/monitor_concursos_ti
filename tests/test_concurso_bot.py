@@ -1378,7 +1378,13 @@ class TestAlertaDeColisaoDeIdentidade:
             bot.db.fechar_conexao()
 
         assert bot.falhou is True
-        assert self._mensagens(mock_deps) == [ALERTA_DE_EXCECAO]
+        # O que chegou ao Telegram, na ordem: primeiro o alerta de excecao,
+        # que foi entregue; depois a tentativa do de colisao, e ali o Telegram
+        # caiu. A chamada que levanta tambem fica registrada pelo duble.
+        tentativas = [c.args[0] for c in mock_deps["notifier"].notificar.call_args_list]
+        assert len(tentativas) == 2, "o alerta de colisao nem chegou a ser tentado"
+        assert tentativas[0] == ALERTA_DE_EXCECAO
+        assert CAUSA_DA_COLISAO in tentativas[1]
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert any(
             "o alerta de colisao de identidade nao saiu" in m and "telegram fora" in m
