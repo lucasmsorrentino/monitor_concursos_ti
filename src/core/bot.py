@@ -163,10 +163,10 @@ class ConcursoBot:
         # Freio de renotificacao (SPEC-003, R-95). Valor invalido na config cai
         # no padrao: config quebrada nunca desliga o freio.
         self.limite_cards_por_concurso_dia = self._limite_de_cards_do_dia(config)
-        # Cards entregues hoje, por `id` de concurso, e o dia a que pertencem.
-        # Lidos do marcador uma vez por rodada, no primeiro card; ver
+        # Cards entregues no dia `_dia_do_freio`, por `id` de concurso. O par
+        # e recarregado quando o dia muda, a cada consulta; ver
         # `_cards_de_hoje`.
-        self._contador_do_freio: dict[int, int] | None = None
+        self._contador_do_freio: dict[int, int] = {}
         self._dia_do_freio = ""
         self.db = DatabaseManager(area=self.area_slug)
         self.ai = IntelligenceUnit(
@@ -1355,13 +1355,14 @@ class ConcursoBot:
             self._notificar(mensagem, id_interno=id_interno)
             return True
 
-        ja_recebidos = self._cards_de_hoje().get(id_interno, 0)
+        contador, dia = self._cards_de_hoje()
+        ja_recebidos = contador.get(id_interno, 0)
         if ja_recebidos >= self.limite_cards_por_concurso_dia:
             self._reter_no_freio(id_interno, nome, ja_recebidos)
             return False
         if self._notificar(mensagem, id_interno=id_interno):
-            self._cards_de_hoje()[id_interno] = ja_recebidos + 1
-            self._gravar_contador_do_freio()
+            contador[id_interno] = ja_recebidos + 1
+            self._gravar_contador_do_freio(contador, dia)
         return True
 
     def _limite_de_cards_do_dia(self, config: dict) -> int:
@@ -1419,7 +1420,7 @@ class ConcursoBot:
         """Caminho do contador do freio, ao lado dos marcadores de alerta."""
         return os.path.join(LOG_DIR, f".freio_{self.area_slug}")
 
-    def _cards_de_hoje(self) -> dict[int, int]:
+    def _cards_de_hoje(self) -> tuple[dict[int, int], str]:
         """Cards entregues hoje, por `id` de concurso: o contador do freio.
 
         Le o marcador na primeira consulta da rodada e guarda ate o fim, com
@@ -1428,10 +1429,11 @@ class ConcursoBot:
         formato dos outros e e comparado com o mesmo relogio, entao a
         contagem vira o dia junto com eles.
         """
-        if self._contador_do_freio is None:
-            self._dia_do_freio = date.today().isoformat()
-            self._contador_do_freio = self._ler_contador_do_freio(self._dia_do_freio)
-        return self._contador_do_freio
+        hoje = date.today().isoformat()
+        if hoje != self._dia_do_freio:
+            self._dia_do_freio = hoje
+            self._contador_do_freio = self._ler_contador_do_freio(hoje)
+        return self._contador_do_freio, hoje
 
     def _ler_contador_do_freio(self, hoje: str) -> dict[int, int]:
         """Contagem do marcador, se for do dia `hoje`. Senao, comeca do zero.
@@ -1455,7 +1457,7 @@ class ConcursoBot:
             )
             return {}
 
-    def _gravar_contador_do_freio(self) -> None:
+    def _gravar_contador_do_freio(self, contador: dict[int, int], dia: str) -> None:
         """Grava o contador do freio, no dia em que ele comecou a ser contado.
 
         A troca e atomica, como em `memoria_json.salvar`: rodada interrompida
@@ -1464,8 +1466,8 @@ class ConcursoBot:
         memoria, e na proxima vale o que estava gravado.
         """
         estado = {
-            "dia": self._dia_do_freio,
-            "cards": {str(id_): n for id_, n in self._cards_de_hoje().items()},
+            "dia": dia,
+            "cards": {str(id_): n for id_, n in contador.items()},
         }
         caminho = self._marcador_do_freio()
         try:
