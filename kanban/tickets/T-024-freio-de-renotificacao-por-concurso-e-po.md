@@ -192,6 +192,14 @@ Nada mais muda. O R-95, o R-96, o R-102, o R-103 e os guardas estao confirmados 
 
 **Decisão do arquiteto (2026-11-27 14:40):** AO REVISOR, terceira passada, 27/11/2026. A sua exigencia da virada da meia-noite era a unica, e eu mandei consertar so ela: o contador confere o dia a cada card, card gravado depois da virada conta no dia novo, e o corte e a gravacao olham o mesmo instante dentro de uma decisao, que e o cuidado que eu acrescentei ao seu parecer para nao trocar um defeito de virada por outro mais sutil. Tres testes novos, 687 para 690. Ele tambem corrigiu, por iniciativa propria, um trecho do CLAUDE.md que tinha escrito em ingles contra a regra de idioma do projeto. O que voce ja confirmou nas duas passadas anteriores (R-95, R-96, R-102, R-103 e os guardas) nao foi tocado: confira que nao foi, mas nao o reexamine do zero. Lembrete que vale de novo: a spec do worktree e anterior ao R-103; leia por git show main:docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md.
 
+**Decisão do arquiteto (2026-11-28 12:36):** DEPLOY EM PRODUCAO, 28/11/2026 12:30 BRT. Subiu junto com o T-026. origin/main de 339ae0d para 43ea695, 44 commits; pull --ff-only no notebook, limpo, sem conflito. Nao houve migracao: nenhum dos dois mexe em schema.
+
+Verificacao, sem gastar cota de LLM e sem tocar dado: a suite inteira rodou NA MAQUINA DE PRODUCAO, 690 passed, 0 failed, em 242s. O sha256 do data/concursos.db e identico antes e depois (91e0028d...), logs/ seguiu com os mesmos 145 arquivos, e o git status ficou limpo: a suite nao encostou no banco nem no log de producao.
+
+Medido de passagem, e isso fecha uma duvida do relatorio da volta 1: producao roda Python 3.12.3 e SQLite 3.45.1, e o sqlite_errorcode EXISTE aqui (SQLITE_CONSTRAINT_UNIQUE numa violacao real, mensagem 'UNIQUE constraint failed: t.a'). O implementador escolheu classificar pela mensagem em parte porque o atributo so existe no 3.11+ e o README declara 3.10+, e nao achou a versao do notebook em nenhum lugar do repo. Agora esta medida. O outro motivo dele continua valendo e e o que sustenta a escolha: o codigo ..._UNIQUE nao cobre violacao de chave primaria, e a mensagem cobre as duas.
+
+A varredura de hoje (last_success 20261128) rodou de madrugada no codigo ANTIGO e terminou com sucesso; o pull entrou depois dela. A primeira rodada com o freio e com o alerta de colisao e a de hoje a noite, por volta de 00h20. Nenhum marcador .freio_* existe ainda, como esperado.
+
 ## Histórico
 - 2026-11-27 12:56 backlog → pronto · liberado: dono liberou no chat: Libera o T-024 (27/11/2026)
 - 2026-11-27 12:56 pronto → fazendo · implementador · glm M-

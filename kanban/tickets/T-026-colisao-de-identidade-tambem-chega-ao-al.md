@@ -114,6 +114,8 @@ DOCS. Os tres arquivos fora do toca que voce ajustou (README, CLAUDE.md, ADR-000
 
 CONTAGEM POR TENTATIVA. Voce declarou que conta tentativa de escrita, nao linha distinta, e o revisor registrou como risco. Fica como esta nesta rodada: e informacao honesta e o alerta nomeia as linhas. Nao mude sem o aceite pedir.
 
+**Decisão do arquiteto (2026-11-28 12:36):** Em producao desde 28/11/2026 12:30 BRT, junto com o T-024, no commit 43ea695. Sem migracao. Suite rodada na propria maquina de producao: 690 passed. O detalhe do deploy esta na nota do T-024. A primeira rodada com o alerta de colisao e a de hoje a noite.
+
 ## Histórico
 - 2026-11-26 20:45 backlog → pronto · liberado: dono liberou no chat: Libera (26/11/2026)
 - 2026-11-26 20:45 pronto → fazendo · implementador · glm M-
