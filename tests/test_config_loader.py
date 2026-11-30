@@ -208,6 +208,8 @@ PADROES_SECAO_3_6 = {
     "esferas_sem_corte": ["federal"],
     "cargos_total_inflado": 10,
     "resumo_filtrados": "nunca",
+    "limite_cards_por_concurso_dia": 3,
+    "dias_fonte_parada": 21,
 }
 
 
@@ -224,13 +226,13 @@ def _carregar_alvos(monkeypatch, logger, alvos):
     return {t["area"]: t for t in load_monitor_targets(logger)}
 
 
-def _so_as_oito_chaves(alvo: dict) -> dict:
-    return {chave: alvo[chave] for chave in PADROES_SECAO_3_6}
+def _so_as_dez_chaves(alvo: dict) -> dict:
+    return {chave: alvo.get(chave) for chave in PADROES_SECAO_3_6}
 
 
 def _confere_padroes_da_spec(alvo: dict) -> None:
     """Confere o alvo contra a tabela da secao 3.6, incluindo os tipos."""
-    assert _so_as_oito_chaves(alvo) == PADROES_SECAO_3_6
+    assert _so_as_dez_chaves(alvo) == PADROES_SECAO_3_6
     assert isinstance(alvo["corte_fora_sul"], float)
     assert isinstance(alvo["cargos_total_inflado"], int)
     assert isinstance(alvo["pci_mcp"], bool)
@@ -262,7 +264,7 @@ class TestConfigPorArea:
 
         (alvo,) = load_monitor_targets(logger)
 
-        assert _so_as_oito_chaves(alvo) == {
+        assert _so_as_dez_chaves(alvo) == {
             "pci_mcp": True,
             "pci_mcp_cargos": ["analista de sistemas", "informatica"],
             "filtro_salarial": "ativo",
@@ -271,6 +273,8 @@ class TestConfigPorArea:
             "esferas_sem_corte": ["federal", "distrital"],
             "cargos_total_inflado": 25,
             "resumo_filtrados": "semanal",
+            "limite_cards_por_concurso_dia": 3,
+            "dias_fonte_parada": 21,
         }
 
     def test_filtro_salarial_aceita_ativo(self, monkeypatch, logger):
@@ -343,6 +347,50 @@ class TestConfigPorArea:
         assert alvos["TI"]["filtro_salarial"] == "ativo"
         assert alvos["EDUCACAO"]["filtro_salarial"] == "desligado"
 
+    def test_limite_do_freio_escrito_no_json_chega_ao_alvo(self, monkeypatch, logger):
+        alvos = _carregar_alvos(monkeypatch, logger, [
+            _alvo_minimo(limite_cards_por_concurso_dia=5),
+        ])
+
+        assert alvos["TI"]["limite_cards_por_concurso_dia"] == 5
+
+    def test_dias_fonte_parada_escrito_no_json_chega_ao_alvo(self, monkeypatch, logger):
+        alvos = _carregar_alvos(monkeypatch, logger, [
+            _alvo_minimo(dias_fonte_parada=30),
+        ])
+
+        assert alvos["TI"]["dias_fonte_parada"] == 30
+
+    def test_as_duas_chaves_ausentes_caem_no_padrao(self, monkeypatch, logger):
+        alvos = _carregar_alvos(monkeypatch, logger, [_alvo_minimo()])
+
+        assert alvos["TI"]["limite_cards_por_concurso_dia"] == 3
+        assert alvos["TI"]["dias_fonte_parada"] == 21
+
+    def test_cada_area_recebe_o_seu_valor(self, monkeypatch, logger):
+        alvos = _carregar_alvos(monkeypatch, logger, [
+            _alvo_minimo(
+                area="A1", limite_cards_por_concurso_dia=5, dias_fonte_parada=30
+            ),
+            _alvo_minimo(
+                area="A2", limite_cards_por_concurso_dia=7, dias_fonte_parada=45
+            ),
+        ])
+
+        assert alvos["A1"]["limite_cards_por_concurso_dia"] == 5
+        assert alvos["A1"]["dias_fonte_parada"] == 30
+        assert alvos["A2"]["limite_cards_por_concurso_dia"] == 7
+        assert alvos["A2"]["dias_fonte_parada"] == 45
+
+    def test_modo_legado_nao_muda(self, monkeypatch, logger):
+        monkeypatch.setenv("URL_ALVO", "https://legacy.com/ti")
+
+        (alvo,) = load_monitor_targets(logger)
+
+        assert alvo["url_alvo"] == "https://legacy.com/ti"
+        assert alvo["limite_cards_por_concurso_dia"] == 3
+        assert alvo["dias_fonte_parada"] == 21
+
 
 class TestConfigPorAreaFailOpen:
     """Valor invalido loga aviso e cai no padrao seguro, nunca no agressivo."""
@@ -401,6 +449,28 @@ class TestConfigPorAreaFailOpen:
             assert alvos[area]["cargos_total_inflado"] == 10
             assert isinstance(alvos[area]["cargos_total_inflado"], int)
         assert len(self._avisos(caplog, "cargos_total_inflado")) >= 1
+
+    def test_valor_invalido_nas_duas_chaves_cai_no_padrao_com_aviso_no_log(
+        self, monkeypatch, logger, caplog
+    ):
+        with caplog.at_level(logging.WARNING):
+            alvos = _carregar_alvos(monkeypatch, logger, [
+                _alvo_minimo(area="A1", limite_cards_por_concurso_dia="muitos"),
+                _alvo_minimo(area="A2", limite_cards_por_concurso_dia=0),
+                _alvo_minimo(area="A3", limite_cards_por_concurso_dia=True),
+                _alvo_minimo(area="B1", dias_fonte_parada="semana"),
+                _alvo_minimo(area="B2", dias_fonte_parada=-3),
+                _alvo_minimo(area="B3", dias_fonte_parada=2.5),
+            ])
+
+        for area in ("A1", "A2", "A3"):
+            assert alvos[area]["limite_cards_por_concurso_dia"] == 3
+            assert isinstance(alvos[area]["limite_cards_por_concurso_dia"], int)
+        for area in ("B1", "B2", "B3"):
+            assert alvos[area]["dias_fonte_parada"] == 21
+            assert isinstance(alvos[area]["dias_fonte_parada"], int)
+        assert len(self._avisos(caplog, "limite_cards_por_concurso_dia")) >= 1
+        assert len(self._avisos(caplog, "dias_fonte_parada")) >= 1
 
 
 class TestAvisosDaPortaMcp:
