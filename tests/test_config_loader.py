@@ -450,10 +450,10 @@ class TestConfigPorAreaFailOpen:
             assert isinstance(alvos[area]["cargos_total_inflado"], int)
         assert len(self._avisos(caplog, "cargos_total_inflado")) >= 1
 
-    def test_valor_invalido_nas_duas_chaves_cai_no_padrao_com_erro_no_log(
+    def test_valor_invalido_nas_duas_chaves_cai_no_padrao_com_aviso_no_log(
         self, monkeypatch, logger, caplog
     ):
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.WARNING):
             alvos = _carregar_alvos(monkeypatch, logger, [
                 _alvo_minimo(area="A1", limite_cards_por_concurso_dia="muitos"),
                 _alvo_minimo(area="A2", limite_cards_por_concurso_dia=0),
@@ -469,11 +469,8 @@ class TestConfigPorAreaFailOpen:
         for area in ("B1", "B2", "B3"):
             assert alvos[area]["dias_fonte_parada"] == 21
             assert isinstance(alvos[area]["dias_fonte_parada"], int)
-        erros = [
-            rec.getMessage() for rec in caplog.records if rec.levelno == logging.ERROR
-        ]
-        assert any("limite_cards_por_concurso_dia" in msg for msg in erros)
-        assert any("dias_fonte_parada" in msg for msg in erros)
+        assert len(self._avisos(caplog, "limite_cards_por_concurso_dia")) >= 1
+        assert len(self._avisos(caplog, "dias_fonte_parada")) >= 1
 
 
 class TestAvisosDaPortaMcp:
