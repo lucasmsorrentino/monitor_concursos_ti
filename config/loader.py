@@ -4,10 +4,11 @@ Suporta dois formatos:
 1) Legado (single-area): usa URL_ALVO + TELEGRAM_CHAT_ID.
 2) Multi-area: usa MONITOR_TARGETS_JSON com lista de alvos.
 
-Os dois caminhos devolvem, em cada alvo, as oito chaves por area da
-SPEC-001 (secao 3.6) — a porta do MCP e a elegibilidade — com padrao
-seguro: valor invalido loga aviso e cai no padrao, nunca no modo
-agressivo, e lista vazia explicita e respeitada.
+Os dois caminhos devolvem, em cada alvo, as dez chaves por area da
+SPEC-001 (secao 3.6) — a porta do MCP, a elegibilidade, o freio de
+renotificacao e a saude das fontes — com padrao seguro: valor invalido
+loga aviso ou erro e cai no padrao, nunca no modo agressivo, e lista
+vazia explicita e respeitada.
 """
 
 from __future__ import annotations
@@ -205,7 +206,7 @@ def _normalize_inteiro_positivo(
 
 
 def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
-    """Monta as oito chaves por area (SPEC-001, secao 3.6) dos valores crus.
+    """Monta as dez chaves por area (SPEC-001, secao 3.6) dos valores crus.
 
     `bruto` aceita tanto o objeto do MONITOR_TARGETS_JSON quanto variaveis
     de ambiente do modo legado embrulhadas em _env_opcional, porque a

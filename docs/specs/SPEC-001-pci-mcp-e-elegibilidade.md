@@ -166,6 +166,8 @@ As linhas da area com `elegibilidade = 'filtrado'` e `ultima_atualizacao >= desd
 | `esferas_sem_corte` | `["federal"]` | esferas isentas do corte |
 | `cargos_total_inflado` | `10` | acima disso, municipal fora do Sul e inflado |
 | `resumo_filtrados` | `"nunca"` | `nunca` ou `semanal` |
+| `limite_cards_por_concurso_dia` | `3` | o `N` do freio de renotificacao (SPEC-003, R-95): cards por concurso e por dia |
+| `dias_fonte_parada` | `21` | dias de conteudo identico antes de alertar fonte congelada |
 
 ## 4. Regras
 
