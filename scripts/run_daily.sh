@@ -22,6 +22,12 @@
 # unica hora em que ela pode avisar. Sem isso, o bot ficou morto de 16/07 a
 # 08/08 (venv quebrada, exit=127 todo dia) sem ninguem perceber, porque um dia
 # sem novidade e um dia quebrado produzem o mesmo silencio.
+#
+# O aviso so marca o dia quando sai de verdade: curl -f (HTTP 4xx/5xx falha)
+# e "ok":true no corpo da resposta. Envio que falha loga o motivo e deixa o
+# dia aberto, para o proximo tick tentar de novo; token/chat ausentes seguem
+# sem avisar e sem queimar o dia. Para medir o envio contra servidor local,
+# MONITOR_TELEGRAM_API_BASE sobrepoe a URL base (padrao: a API de producao).
 
 set -u
 
