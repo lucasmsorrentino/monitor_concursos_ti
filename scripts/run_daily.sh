@@ -92,10 +92,29 @@ alerta_atraso() {
 
     # "sem varredura completa", e nao "sem rodar": o caso comum e o bot rodar
     # de hora em hora e falhar (ex.: login da LLM caido), nao a maquina desligada.
-    curl -s -m 20 -o /dev/null \
+    # URL base sobrevel so para medir o envio contra servidor local; o padrao
+    # e a API de producao, igual a de hoje.
+    local base="${MONITOR_TELEGRAM_API_BASE:-https://api.telegram.org}"
+    local resp rc=0
+    resp="$(curl -fsS -m 20 \
         --data-urlencode "text=⏰ O monitor de concursos está há ${dias} dia(s) sem uma varredura completa (último sucesso: ${2}). Ele segue tentando de hora em hora; a causa aparece nos alertas da própria varredura." \
         -d "chat_id=${chat}" \
-        "https://api.telegram.org/bot${token}/sendMessage" || true
+        "${base}/bot${token}/sendMessage" 2>>"$LOG_FILE")" || rc=$?
+    # SPEC-003, R-103: alerta que nao foi entregue nao conta como entregue.
+    # O -f faz HTTP 4xx/5xx falhar (sem ele, 4xx sai com codigo 0) e
+    # "ok":true no corpo e a palavra da API de que a mensagem existe.
+    # So com os dois o dia e marcado; falha loga o motivo e deixa o dia
+    # aberto para o proximo tick tentar de novo.
+    if [[ "$rc" -eq 0 && "$resp" == *'"ok":true'* ]]; then
+        echo "$HOJE" > "$DEAD_MAN_MARK"
+        return 0
+    fi
+    if [[ "$rc" -ne 0 ]]; then
+        echo "[dead-man] aviso NAO saiu: envio falhou (curl exit=$rc; motivo na linha de erro acima); marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
+    else
+        echo "[dead-man] aviso NAO saiu: a API respondeu sem \"ok\":true (${resp:0:120}); marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
+    fi
+    return 1
 }
 
 if [[ -f "$MARKER" ]]; then
@@ -105,8 +124,10 @@ if [[ -f "$MARKER" ]]; then
         if (( DIAS > MONITOR_MAX_DIAS_SEM_RODAR )) \
             && [[ "$(cat "$DEAD_MAN_MARK" 2>/dev/null)" != "$HOJE" ]]; then
             echo "[dead-man] ultima varredura ok em $ULTIMO ($DIAS dias atras); alertando." >> "$LOG_FILE"
+            # alerta_atraso grava o marcador so quando o aviso sai de verdade;
+            # envio que falha deixa o dia aberto para o proximo tick tentar de
+            # novo, e token/chat ausentes saem em silencio sem queimar o dia.
             alerta_atraso "$DIAS" "$ULTIMO"
-            echo "$HOJE" > "$DEAD_MAN_MARK"
         fi
     fi
 fi
