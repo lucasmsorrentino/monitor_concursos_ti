@@ -183,6 +183,27 @@ def _normalize_cargos_total_inflado(valor, area: str, logger: logging.Logger) ->
     return 10
 
 
+def _normalize_inteiro_positivo(
+    valor, area: str, chave: str, padrao: int, logger: logging.Logger
+) -> int:
+    """Converte em int >= 1, aceitando numero ou texto.
+
+    Booleano, fracionario, zero, negativo e lixo logam erro e caem no
+    padrao (fail-open): config quebrada nunca segura card do freio nem
+    derruba a varredura.
+    """
+    if valor is _AUSENTE:
+        return padrao
+    try:
+        numero = float(str(valor).strip())
+        if numero.is_integer() and numero >= 1:
+            return int(numero)
+    except (TypeError, ValueError):
+        pass
+    logger.error(f"{chave} invalido para {area}: {valor!r}. Usando {padrao}.")
+    return padrao
+
+
 def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
     """Monta as oito chaves por area (SPEC-001, secao 3.6) dos valores crus.
 
@@ -228,6 +249,20 @@ def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
             "resumo_filtrados",
             {"nunca", "semanal"},
             "nunca",
+            logger,
+        ),
+        "limite_cards_por_concurso_dia": _normalize_inteiro_positivo(
+            bruto.get("limite_cards_por_concurso_dia", _AUSENTE),
+            area,
+            "limite_cards_por_concurso_dia",
+            3,
+            logger,
+        ),
+        "dias_fonte_parada": _normalize_inteiro_positivo(
+            bruto.get("dias_fonte_parada", _AUSENTE),
+            area,
+            "dias_fonte_parada",
+            21,
             logger,
         ),
     }
