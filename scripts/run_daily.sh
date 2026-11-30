@@ -92,6 +92,10 @@ alerta_atraso() {
     local token chat
     token="$(grep -m1 '^TELEGRAM_TOKEN=' "$env_file" | cut -d= -f2- | tr -d '"'"'"' \r')"
     # Primeiro chat_id que aparecer no JSON de alvos serve: o aviso e operacional.
+    # O padrao pega tudo entre o [ e o ] de "chat_ids" (aspas ou nao, espacos
+    # depois do dois-pontos, um ou varios ids) e o head -n1 fica com o primeiro;
+    # num JSON de uma linha com varios alvos, o grep -o emite uma linha por
+    # "chat_ids", e um chat multilinha seria rejeitado pela API.
     chat="$(grep -m1 -oE '"chat_ids"\s*:\s*\[[^]]*' "$env_file" | grep -oE '[0-9]+' | head -n1)"
     [[ -z "$chat" ]] && chat="$(grep -m1 '^TELEGRAM_CHAT_ID=' "$env_file" | cut -d= -f2- | tr -d '"'"'"' \r')"
     [[ -z "$token" || -z "$chat" ]] && return 0
