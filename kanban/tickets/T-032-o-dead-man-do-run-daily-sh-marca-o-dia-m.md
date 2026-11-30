@@ -3,7 +3,7 @@ id: T-032
 titulo: O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
 tipo: bug
 nivel: P+
-status: fazendo
+status: revisando
 repo: principal
 spec: [SPEC-003, R-103]
 depende_de: [T-024]
@@ -11,14 +11,15 @@ toca: [scripts/run_daily.sh]
 recursos: []
 afinidade:
 retornos: 0
-atualizado: 2026-11-30T11:31-03:00
+atualizado: 2026-11-30T11:41-03:00
 branch: t/T-032-o-dead-man-do-run-daily-sh-marca-o-dia-m
-executor: glm-flash
+executor: codex-terra
 executor_impl: glm-flash
-corpo_lancado: a1878e2c0a22
+corpo_lancado: 32aaafeb120b
 fora_do_toca: []
-ponta: eb2c8a9197cb1dfdd647f693b7d512a7fccc17fa
+ponta: 9e9c4f9f3b7df0c91a9048493d1b8ee439f212ff
 motivo: arquiteto ampliou o aceite: o extrator de chat_ids nunca devolve valor e o aviso nao sai em producao; medido
+executor_rev: codex-terra
 ---
 # T-032 · O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
 
@@ -123,9 +124,13 @@ escrito e integrado quando este ticket citar.
 
 **Decisão do arquiteto (2026-11-30 11:31):** AO IMPLEMENTADOR, volta 2 (2 de 2) - O QUE FAZER. Por que eu dobro isto dentro deste ticket em vez de abrir outro: e o mesmo arquivo, a mesma funcao e o mesmo harness que voce ja montou, e sem isso o proposito do ticket nao se cumpre. Entregar um dead-man que nao queima mais o dia, mas que continua sem conseguir enviar, e um cao de guarda que late para o vazio. Um ticket separado teria depende_de neste, serializaria a mesma funcao e custaria um ciclo inteiro por um caractere. O criterio de aceite novo ja esta no corpo do ticket, com os dois itens. Nesta volta, e nada mais: (1) reproduza primeiro, com env falso, que o extrator devolve vazio quando o JSON tem chat_ids e nao ha linha TELEGRAM_CHAT_ID, e que por isso o envio nem e tentado; (2) conserte o padrao; a emenda que eu medi e soltar a aspa final, mas se voce achar forma mais robusta (chat_ids com espaco depois do dois-pontos, numero sem aspas, lista com varios ids) prefira a robusta e justifique no relatorio; (3) prove que o fallback do TELEGRAM_CHAT_ID continua valendo quando nao ha chat_ids, e que chat ausente nos dois lugares segue em silencio pelo return 0 sem gravar o marcador; (4) prove o caminho bom de ponta a ponta com o seu servidor local que devolve ok:true, agora com o chat vindo do JSON. Tres limites: nao toque no monitor.env de producao, que e do Lucas e esta fora do repo; nao use o token dele para provar nada, token falso e servidor local bastam; e nao mexa em nada fora do bloco do dead-man. Os commits fc2f1d6 e eb2c8a9 ficam como estao, e esta volta entra em commits novos no molde que o projeto manda, como voce fez no T-031. Sobre o seu desvio declarado do commit unico: voce fez certo, a regra normativa do projeto vale mais que a letra da minha nota.
 
+**Decisão do arquiteto (2026-11-30 11:41):** ARQUITETO, depois da volta 2, duas coisas para o revisor ler. PRIMEIRA: a emenda minima que eu sugeri na nota anterior (soltar a aspa final do padrao) estava ERRADA, e o implementador acertou em medir em vez de aceitar. O argumento dele e que -m1 limita linha e nao ocorrencia, entao num JSON de uma linha com varios alvos o grep -o emite uma ocorrencia por alvo e o chat sairia multilinha. Conferi no monitor.env de producao, sem imprimir id nenhum: o arquivo tem 3 alvos e o grep -o emite 3 ocorrencias. Ou seja, a minha emenda teria entregue tres ids colados num campo chat_id e o aviso continuaria nao saindo, agora por outro motivo. A forma robusta que ele escolheu (conteudo do colchete mais head -n1) e a certa, e a justificativa esta medida no anexo B, M5 e M6. Terceira vez na fase que um implementador me corrige medindo: minha sugestao de conserto de uma linha vale como hipotese, nao como instrucao, e vou escrever isso na retro. SEGUNDA, nevoa declarada, aceita, SEM pedir volta: o pipeline extrai [0-9]+, sem sinal. Id de grupo do Telegram e negativo, e nesse caso o extrator devolveria o numero sem o menos, ou seja, um destino errado em silencio. Medi em producao: nenhum dos chat_ids de hoje tem sinal de menos, e o id que o extrator devolve e identico ao que um pipeline que aceita sinal devolveria. Entao nao e defeito vivo, e o defeito que este ticket conserta e o que impede o aviso de sair. O remendo seria de quatro caracteres, e eu nao gasto uma volta por hipotese. A condicao que me faz abrir ticket: qualquer area passar a apontar para um chat de grupo, que tem id negativo. Isso fica no RESSALVAS com a condicao escrita.
+
 ## Histórico
 - 2026-11-30 11:11 backlog → pronto · liberado: dono liberou em 30/11/2026: os dois pagam divida criada pelo T-024
 - 2026-11-30 11:11 pronto → fazendo · implementador · glm-flash P+ high
 - 2026-11-30 11:27 fazendo → entregue · implementador: ENTREGUE · relatório T-032-implementador-1.md · 17 min
 - 2026-11-30 11:31 entregue → pronto · manual: arquiteto ampliou o aceite: o extrator de chat_ids nunca devolve valor e o aviso nao sai em producao; medido
 - 2026-11-30 11:31 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-11-30 11:41 fazendo → entregue · implementador: ENTREGUE · relatório T-032-implementador-2.md · 11 min · ticket mudou depois do prompt
+- 2026-11-30 11:41 entregue → revisando · revisor · codex-terra M- medium
