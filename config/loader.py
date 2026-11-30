@@ -7,7 +7,7 @@ Suporta dois formatos:
 Os dois caminhos devolvem, em cada alvo, as dez chaves por area da
 SPEC-001 (secao 3.6) — a porta do MCP, a elegibilidade, o freio de
 renotificacao e a saude das fontes — com padrao seguro: valor invalido
-loga aviso ou erro e cai no padrao, nunca no modo agressivo, e lista
+loga aviso e cai no padrao, nunca no modo agressivo, e lista
 vazia explicita e respeitada.
 """
 
@@ -189,7 +189,7 @@ def _normalize_inteiro_positivo(
 ) -> int:
     """Converte em int >= 1, aceitando numero ou texto.
 
-    Booleano, fracionario, zero, negativo e lixo logam erro e caem no
+    Booleano, fracionario, zero, negativo e lixo logam warning e caem no
     padrao (fail-open): config quebrada nunca segura card do freio nem
     derruba a varredura.
     """
