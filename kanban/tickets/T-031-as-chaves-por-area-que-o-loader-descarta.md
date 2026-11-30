@@ -3,7 +3,7 @@ id: T-031
 titulo: As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada
 tipo: bug
 nivel: P+
-status: backlog
+status: integrado
 repo: principal
 spec: [SPEC-001, SPEC-003, R-95]
 depende_de: [T-024]
@@ -11,6 +11,16 @@ toca: [config/loader.py, tests/test_config_loader.py, .env.example, docs/specs/S
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-11-30T11:34-03:00
+branch: t/T-031-as-chaves-por-area-que-o-loader-descarta
+executor: script
+executor_impl: glm-flash
+corpo_lancado: ecbf82d992fc
+fora_do_toca: []
+ponta: 298a99407c44683993d1cc6acdc2e29bc3be63ab
+motivo: correcao do arquiteto: o criterio do nivel de log se contradizia; volta de uma linha, nao reprovacao
+executor_rev: codex-terra
+executor_int: script
 ---
 # T-031 · As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada
 
@@ -44,8 +54,14 @@ por concurso, sem nenhuma pista do porque.
 - [ ] As duas chaves chegam ao alvo montado pelo loader, por area, com o valor escrito no JSON
 - [ ] Chave ausente continua caindo no padrao de hoje: `3` para o limite do freio, `21` para os dias de
       fonte parada. Nada de `None` vazando para o bot
-- [ ] Valor invalido nao derruba a varredura e nao segura card nenhum (fail-open): cai no padrao, com `ERROR`
-      no log, igual ao que as outras chaves por area ja fazem
+- [ ] Valor invalido nao derruba a varredura e nao segura card nenhum (fail-open): cai no padrao, com
+      `WARNING` no log, igual aos quatro normalizadores irmaos, e o `.env.example` diz «aviso», sem hedge.
+      **Correcao do arquiteto, 30/11/2026:** a redacao anterior pedia `ERROR` e, na mesma frase, «igual ao que
+      as outras chaves por area ja fazem». As duas coisas se contradiziam, e eu medi: no commit `4686c4d` os
+      quatro normalizadores de valor invalido logam `warning` (`config/loader.py:70`, `:140`, `:161`, `:180`),
+      e o `error` esta reservado para config que mata funcionalidade em silencio (`pci_mcp` ligado sem termo,
+      `:196`) e para o JSON inteiro invalido, que derruba o modo multi-area (`:315`). Valor que cai no padrao
+      e aviso. Quem errou foi o ticket, nao a entrega
 - [ ] O conjunto de chaves por area passa de oito para dez em **todos** os lugares que afirmam «oito»: a
       docstring do `_config_por_area`, o helper de teste que compara o conjunto (`_so_as_oito_chaves`, em
       `tests/test_config_loader.py:227`, usado em `:233` e `:265`) e a tabela de chaves da SPEC-001 secao 3.6
@@ -66,7 +82,7 @@ area apareca.
 - `test_limite_do_freio_escrito_no_json_chega_ao_alvo`: **nasce vermelho**, e e a reproducao do defeito.
 - `test_dias_fonte_parada_escrito_no_json_chega_ao_alvo`: **nasce vermelho**, o irmao.
 - `test_as_duas_chaves_ausentes_caem_no_padrao`: `3` e `21`, nunca `None`.
-- `test_valor_invalido_nas_duas_chaves_cai_no_padrao_com_erro_no_log`.
+- `test_valor_invalido_nas_duas_chaves_cai_no_padrao_com_aviso_no_log`.
 - `test_cada_area_recebe_o_seu_valor`: duas areas com valores diferentes, para pegar repasse que vaza entre
   areas.
 - `test_modo_legado_nao_muda`: guarda do caminho sem `MONITOR_TARGETS_JSON`.
@@ -96,3 +112,17 @@ um caminho paralelo que ninguem acha depois.
 
 Dependencia: o ticket do freio toca o `.env.example` no commit de documentacao, e este ticket tambem. E
 serializacao de arquivo, nao de logica. Nao espere comportamento do outro ticket.
+
+**Decisão do arquiteto (2026-11-30 11:21):** AO IMPLEMENTADOR, volta 2. Voce acertou em declarar a contradicao do item 1 dos desvios, e o ticket e que estava errado: eu pedi ERROR e, na mesma frase, 'igual ao que as outras chaves ja fazem'. Medi o arquivo e as duas coisas nao batem. No commit 4686c4d os quatro normalizadores de valor invalido logam warning (loader.py:70, :140, :161, :180); o error esta reservado para config que mata funcionalidade em silencio (pci_mcp ligado sem termo, :196) e para o JSON inteiro invalido, que derruba o modo multi-area (:315). Valor invalido que cai no padrao e aviso. O criterio de aceite ja esta corrigido no corpo do ticket. O que fazer nesta volta, e nada mais: (1) trocar o logger.error de _normalize_inteiro_positivo por logger.warning, mantendo o texto da mensagem; (2) renomear o teste para test_valor_invalido_nas_duas_chaves_cai_no_padrao_com_aviso_no_log e ajustar o nivel que ele exige, de forma que ele falhe se alguem voltar para error; (3) tirar o hedge do .env.example e do docstring do modulo: e 'aviso', nao 'aviso ou erro'. Nao mexa em mais nada. Os tres commits que voce ja fez ficam como estao; este e um commit novo, fix: ou docs: conforme o que ele toca. Rode a suite inteira de novo e relate os numeros. As outras quatro pendencias do seu relatorio estao aceitas como fora do escopo e eu as trato no quadro; nao as encoste.
+
+## Histórico
+- 2026-11-30 11:11 backlog → pronto · liberado: dono liberou em 30/11/2026: os dois pagam divida criada pelo T-024
+- 2026-11-30 11:11 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-11-30 11:20 fazendo → entregue · implementador: ENTREGUE · relatório T-031-implementador-1.md · 10 min
+- 2026-11-30 11:21 entregue → pronto · manual: correcao do arquiteto: o criterio do nivel de log se contradizia; volta de uma linha, nao reprovacao
+- 2026-11-30 11:21 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-11-30 11:30 fazendo → entregue · implementador: ENTREGUE · relatório T-031-implementador-2.md · 9 min
+- 2026-11-30 11:30 entregue → revisando · revisor · codex-terra M- medium
+- 2026-11-30 11:33 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-031-revisor-1.md · 4 min
+- 2026-11-30 11:33 aprovado → integrando · integrador · script
+- 2026-11-30 11:34 integrando → integrado · integrador: INTEGRADO · relatório T-031-integrador-1.md · 1 min

@@ -3,7 +3,7 @@ id: T-032
 titulo: O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
 tipo: bug
 nivel: P+
-status: backlog
+status: fazendo
 repo: principal
 spec: [SPEC-003, R-103]
 depende_de: [T-024]
@@ -11,6 +11,14 @@ toca: [scripts/run_daily.sh]
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-11-30T11:31-03:00
+branch: t/T-032-o-dead-man-do-run-daily-sh-marca-o-dia-m
+executor: glm-flash
+executor_impl: glm-flash
+corpo_lancado: a1878e2c0a22
+fora_do_toca: []
+ponta: eb2c8a9197cb1dfdd647f693b7d512a7fccc17fa
+motivo: arquiteto ampliou o aceite: o extrator de chat_ids nunca devolve valor e o aviso nao sai em producao; medido
 ---
 # T-032 · O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
 
@@ -58,6 +66,15 @@ consertado; este e o mesmo defeito no unico lugar do projeto que nao tem suite p
       e o fail-open do marcador ilegivel ficam como estao
 - [ ] Token ou chat ausentes continuam saindo em silencio pelo `return 0` que ja existe, **sem** gravar o
       marcador: nao ha o que entregar, e nao se queima o dia
+- [ ] **Acrescentado pelo arquiteto em 30/11/2026, medido em producao (ver a nota).** O `chat` sai do
+      `MONITOR_TARGETS_JSON` de verdade. O extrator de hoje nunca devolve valor: o primeiro estagio
+      (`grep -m1 -oE '"chat_ids"\s*:\s*\[\s*"[0-9]+"'`) termina na aspa, e o segundo
+      (`grep -oE '[0-9]+$'`) exige digito no fim da linha. Com isso o `chat` fica vazio, o
+      `[[ -z "$token" || -z "$chat" ]] && return 0` dispara e **o aviso nunca sai**. Reproduza primeiro com
+      env falso, depois conserte: com `chat_ids` no JSON e **sem** a linha `TELEGRAM_CHAT_ID=`, o aviso tem
+      destinatario e o envio e tentado
+- [ ] O fallback para `TELEGRAM_CHAT_ID=` continua valendo quando o JSON nao tem `chat_ids`, e chat
+      genuinamente ausente nos dois lugares segue em silencio pelo `return 0`, sem gravar o marcador
 - [ ] Nenhum segredo entra no repo, no log ou na saida do teste
 
 ## Plano de testes
@@ -101,3 +118,14 @@ clara: segredo nunca entra no repo nem no log.
 
 Dependencia: e de ordem, nao de codigo. O conserto do bot (R-103) entra primeiro para que o requisito esteja
 escrito e integrado quando este ticket citar.
+
+**Decisão do arquiteto (2026-11-30 11:31):** AO IMPLEMENTADOR, volta 2 (1 de 2) - O QUE EU MEDI EM PRODUCAO. Seu achado do extrator de chat_ids esta certo e e pior do que 'sugiro ticket'. Conferi o padrao aqui com arquivo sintetico (od -c no estagio 1: a saida termina na aspa; o pipeline sai 1; soltando a aspa final do padrao devolve o numero) e depois medi no notebook de producao, sem imprimir segredo nenhum: o monitor.env tem TELEGRAM_TOKEN nao vazio, tem chat_ids no JSON, e NAO tem a linha TELEGRAM_CHAT_ID. Ou seja, o fallback nao existe la. O extrator atual, rodado contra o arquivo real, devolve vazio; com a aspa solta, devolve valor. Logo, hoje, em producao, alerta_atraso cai no return 0 e o aviso do dead-man nao sai. Nunca. A linha quebrada esta no repo desde o commit db37eea, de 08/08/2026, sem alteracao. E ela ja custou: em producao, logs/.last_success_date ficou em 20260923 ate 22/10, e ha linha '[dead-man] ultima varredura ok em 20260923 (N dias atras); alertando.' em 19 arquivos de log, 24 por dia (um por tick) antes de 22/10, porque o freio do DEAD_MAN_MARK so entrou em 22/10 no commit 29075ef. Sao cerca de 380 entradas de 'alertando' durante quase um mes sem varredura completa, e nenhuma mensagem saiu.
+
+**Decisão do arquiteto (2026-11-30 11:31):** AO IMPLEMENTADOR, volta 2 (2 de 2) - O QUE FAZER. Por que eu dobro isto dentro deste ticket em vez de abrir outro: e o mesmo arquivo, a mesma funcao e o mesmo harness que voce ja montou, e sem isso o proposito do ticket nao se cumpre. Entregar um dead-man que nao queima mais o dia, mas que continua sem conseguir enviar, e um cao de guarda que late para o vazio. Um ticket separado teria depende_de neste, serializaria a mesma funcao e custaria um ciclo inteiro por um caractere. O criterio de aceite novo ja esta no corpo do ticket, com os dois itens. Nesta volta, e nada mais: (1) reproduza primeiro, com env falso, que o extrator devolve vazio quando o JSON tem chat_ids e nao ha linha TELEGRAM_CHAT_ID, e que por isso o envio nem e tentado; (2) conserte o padrao; a emenda que eu medi e soltar a aspa final, mas se voce achar forma mais robusta (chat_ids com espaco depois do dois-pontos, numero sem aspas, lista com varios ids) prefira a robusta e justifique no relatorio; (3) prove que o fallback do TELEGRAM_CHAT_ID continua valendo quando nao ha chat_ids, e que chat ausente nos dois lugares segue em silencio pelo return 0 sem gravar o marcador; (4) prove o caminho bom de ponta a ponta com o seu servidor local que devolve ok:true, agora com o chat vindo do JSON. Tres limites: nao toque no monitor.env de producao, que e do Lucas e esta fora do repo; nao use o token dele para provar nada, token falso e servidor local bastam; e nao mexa em nada fora do bloco do dead-man. Os commits fc2f1d6 e eb2c8a9 ficam como estao, e esta volta entra em commits novos no molde que o projeto manda, como voce fez no T-031. Sobre o seu desvio declarado do commit unico: voce fez certo, a regra normativa do projeto vale mais que a letra da minha nota.
+
+## Histórico
+- 2026-11-30 11:11 backlog → pronto · liberado: dono liberou em 30/11/2026: os dois pagam divida criada pelo T-024
+- 2026-11-30 11:11 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-11-30 11:27 fazendo → entregue · implementador: ENTREGUE · relatório T-032-implementador-1.md · 17 min
+- 2026-11-30 11:31 entregue → pronto · manual: arquiteto ampliou o aceite: o extrator de chat_ids nunca devolve valor e o aviso nao sai em producao; medido
+- 2026-11-30 11:31 pronto → fazendo · implementador · glm-flash P+ high

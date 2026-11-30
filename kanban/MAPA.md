@@ -1,10 +1,10 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-11-27 14:45. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-11-30 11:34. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 32 tickets: 8 backlog, 24 integrado
+- 32 tickets: 6 backlog, 1 fazendo, 25 integrado
 - Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
 - Ondas: 5; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
@@ -59,8 +59,8 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-011 | P+ | glm-flash (high) | principal | integrado | Docs: README, CLAUDE.md e roteiro de deploy |
 | T-019 | M- | glm | principal | backlog | O concurso filtrado pelo MCP que o Gran acha depois |
 | T-027 ★ | M+ | glm (high) | principal | backlog | Identidade e escrita na mesma transacao protegida |
-| T-031 | P+ | glm-flash (high) | principal | backlog | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
-| T-032 | P+ | glm-flash (high) | principal | backlog | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
+| T-031 | P+ | glm-flash (high) | principal | integrado | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
+| T-032 | P+ | glm-flash (high) | principal | fazendo | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
 
 ### Onda 4 — depois de T-011, T-019, T-020, T-026, T-027, T-028 (3 em paralelo)
 
@@ -162,7 +162,9 @@ graph LR
   T024 --> T031
   T024 --> T032
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031 integrado
+  classDef fazendo fill:#dbeafe,stroke:#2563eb
+  class T032 fazendo
   classDef critico stroke-width:3px
   class T020,T028,T027,T029 critico
 ```
