@@ -201,7 +201,7 @@ def _normalize_inteiro_positivo(
             return int(numero)
     except (TypeError, ValueError):
         pass
-    logger.error(f"{chave} invalido para {area}: {valor!r}. Usando {padrao}.")
+    logger.warning(f"{chave} invalido para {area}: {valor!r}. Usando {padrao}.")
     return padrao
 
 
