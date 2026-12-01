@@ -743,16 +743,25 @@ class TestIdentidadePeloPciId:
         O nome gravado e ASCII de proposito: o COLLATE NOCASE do SQLite so
         dobra ASCII, e um nome acentuado em maiusculas nao casaria pelo passo
         do nome, so pelo da entidade.
+
+        Cada passo tem um competidor que so ele separa. "IFSP" (outro edital,
+        id menor) e o mesmo orgao: se a busca por nome nao achasse "ifsp - sp"
+        pelo passo do nome, a entidade devolveria o competidor, que e o mais
+        antigo. E "Concurso IFSP", que nao e o nome de ninguem, so casa pela
+        entidade, e ela devolve o mais antigo do orgao.
         """
+        id_competidor = _gravar_tecnico(db, nome="IFSP")
         id_ = _gravar_substituto(db, nome="IFSP - SP")
+        assert id_competidor < id_
 
         por_link = db.buscar_registro(
             "Concurso IFSP", link=IFSP_SUBSTITUTO_LINK, url_indice=URL_INDICE_PCI
         )
         por_nome = db.buscar_registro("ifsp - sp")
-        por_entidade = db.buscar_registro("IFSP")
+        por_entidade = db.buscar_registro("Concurso IFSP")
 
-        assert por_link["id"] == por_nome["id"] == por_entidade["id"] == id_
+        assert por_link["id"] == por_nome["id"] == id_
+        assert por_entidade["id"] == id_competidor
 
     def test_dois_editais_do_mesmo_orgao_viram_duas_linhas(self, db):
         """R-83: o segundo edital entra; nao vira INSERT que bate na unicidade."""
@@ -986,7 +995,8 @@ class TestIdentidadePeloPciId:
         Duas grafias do Gran do mesmo orgao. A atualizacao pelo link disputa o
         nome "IFSP" e a escrita final falha (o gatilho faz o papel da colisao
         que o codigo nao previu). O erro sai nomeado e o banco continua com as
-        duas linhas como estavam.
+        duas linhas como estavam. E o log nao anuncia a fusao que o rollback
+        desfez: `Fundido` so sai depois do commit.
         """
         link_gran = "https://blog.grancursosonline.com.br/concurso-ifsp/"
         url_gran = "https://blog.grancursosonline.com.br/concursos-ti/"
@@ -1007,12 +1017,14 @@ class TestIdentidadePeloPciId:
         conn.commit()
         conn.close()
 
-        with caplog.at_level("ERROR", logger="DatabaseManager"):
+        with caplog.at_level("INFO", logger="DatabaseManager"):
             id_ = db.atualizar_concurso("IFSP", "novo", link_gran, url_indice=url_gran)
 
         assert id_ == 0
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert any("colisao de identidade" in m.lower() for m in erros)
+        anuncios = [r.getMessage() for r in caplog.records if "Fundido" in r.getMessage()]
+        assert anuncios == [], f"fusao revertida anunciada no log: {anuncios}"
         assert db.contar_por_fonte("gran") == 2
         casada = db.buscar_registro("", link=link_gran, url_indice=url_gran)
         assert (casada["id"], casada["nome"], casada["status"]) == (1, "IFSP - SP", "casada")
@@ -1505,6 +1517,24 @@ class TestTabelaDeNome:
                 ), f"{contexto}: sumiu linha que nao estava em conflito"
             if any(s.get("estado_usuario") == "seguindo" for s in sumiram):
                 assert casada["estado_usuario"] == "seguindo", f"{contexto}: a estrela sumiu"
+
+    def test_chave_que_difere_so_por_espaco_e_outro_edital_na_fusao(self, db, caplog):
+        """L07 pelo criterio unico de nulidade: o espaco no fim compoe a chave.
+
+        "296538 " nao e nula nem e "296538". Atualizar a linha de "296538" para
+        o nome da outra e disputar o nome com outro edital do mesmo orgao:
+        nada funde, os dois editais seguem legiveis pela propria chave.
+        """
+        _plantar_linhas(db, _linhas((1, ATUAL, "296538"), (2, "IFSP", "296538 ")))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, "IFSP", "296538") == 1
+
+        limpa = db.buscar_registro("", pci_id="296538")
+        espaco = db.buscar_registro("", pci_id="296538 ")
+        assert (limpa["id"], limpa["nome"], limpa["pci_id"]) == (1, ATUAL, "296538")
+        assert (espaco["id"], espaco["nome"], espaco["pci_id"]) == (2, "IFSP", "296538 ")
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
 
     def test_funde_todos_os_conflitos_nao_um_so(self, db, caplog):
         """O primeiro defeito: varias grafias disputando o nome, e a fusao levava uma.
