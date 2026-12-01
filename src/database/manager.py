@@ -93,12 +93,11 @@ entao trocar de id invalida os botoes de mensagens ja enviadas.
 """
 import logging
 import os
-import re
 import sqlite3
 from dataclasses import dataclass
 
 from src.utils.fases import fase_mais_avancada
-from src.utils.text import mesma_entidade
+from src.utils.text import mesma_entidade, normalizar_nome
 
 _ESTADOS_VALIDOS = ("ativo", "ignorado", "seguindo")
 
@@ -165,23 +164,28 @@ def _relacao_de_chaves(chave_efetiva: str | None, chave_conflito: str | None) ->
     return _IGUAIS if chave_conflito == chave_efetiva else _DIFERENTES
 
 
-# Eixo 3: o orgao do nome novo contra o do nome atual. `mesma_entidade` so
-# olha tokens de letras, entao "Concurso TRF 2" e "Concurso TRF 6" saem o
-# mesmo orgao; quando os DOIS nomes trazem numero isolado de 1 a 3 digitos e
-# os numeros discordam, o caso e duvidoso e nao funde (a guarda fica aqui, e
-# nao em `mesma_entidade`, que tambem decide o casamento de identidade).
+# Eixo 3: o orgao do nome novo contra o do nome atual. `tokens_nome` descarta
+# toda palavra de menos de dois caracteres, entao o numero de um digito some e
+# "Concurso TRF 2" e "Concurso TRF 6" saem o mesmo orgao em `mesma_entidade`;
+# quando os DOIS nomes trazem numero isolado de 1 a 3 digitos e os numeros
+# discordam, o caso e duvidoso e nao funde (a guarda fica aqui, e nao em
+# `mesma_entidade`, que tambem decide o casamento de identidade).
 _MESMO_ORGAO, _NUMERO_NO_NOME, _OUTRO_ORGAO_NO_NOME = (
     "mesmo_orgao", "numero_distinto", "outro_orgao",
 )
 
-# Sem letra nem digito colado dos dois lados: "TRF 2" e "01/2026" contam,
-# "TRF2", "2a" e o ano "2026" nao.
-_NUMERO_ISOLADO = re.compile(r"(?<!\w)[0-9]{1,3}(?!\w)")
-
-
 def _numeros_isolados(nome: str) -> frozenset[int]:
-    """Os numeros isolados de 1 a 3 digitos do nome, pelo valor ("02" e 2)."""
-    return frozenset(int(n) for n in _NUMERO_ISOLADO.findall(nome))
+    """Os numeros isolados de 1 a 3 digitos do nome, pelo valor ("02" e 2).
+
+    Pela mesma normalizacao da decisao de entidade (`normalizar_nome`), para a
+    guarda e a heuristica nunca discordarem sobre quais sao as palavras: todo
+    separador vira espaco, entao "TRF 2", "TRF_2", "TRF-2" e "01/2026" contam,
+    e "TRF2", "2a" e o ano "2026" nao.
+    """
+    return frozenset(
+        int(palavra) for palavra in normalizar_nome(nome).split()
+        if palavra.isdigit() and len(palavra) <= 3
+    )
 
 
 def _relacao_de_orgao(nome_novo: str, nome_atual: str) -> str:
