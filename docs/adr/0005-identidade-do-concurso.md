@@ -89,27 +89,35 @@ por esse orgao passava a achar a linha errada. A causa comum e que a regra nunca
 1. Existe linha em conflito pelo nome novo na area: **nao** / **sim**.
 2. A chave de C contra k: **nulas** (as duas nulas) / **iguais** / **so C** (so a linha em conflito tem
    chave) / **so k** (so o item tem chave) / **diferentes** (as duas tem chave e discordam).
-3. `mesma_entidade(nome novo, nome atual)`: **mesmo orgao** / **outro orgao**.
+3. O orgao do nome novo contra o do nome atual: **mesmo orgao** / **numero distinto** / **outro orgao**.
+   **Outro orgao** e `mesma_entidade(nome novo, nome atual)` falso. Quando ela e verdadeira, o valor e
+   **numero distinto** se os **dois** nomes trazem numero isolado de 1 a 3 digitos e os conjuntos desses
+   numeros diferem, e **mesmo orgao** em qualquer outro caso. Numero isolado e a sequencia de 1 a 3 digitos
+   sem letra nem digito colado dos dois lados (`TRF 2`, `01/2026` contam; `TRF2`, `2a` e o ano `2026` nao),
+   comparada pelo valor (`02` e `2` sao o mesmo numero). Nome com numero contra nome sem numero e
+   **mesmo orgao**: a regra estreita foi medida em producao em 01/12/2026, cobre todos os pares de risco
+   observados e nao veta nenhuma das fusoes legitimas medidas.
 4. Quantas linhas estao em conflito: **uma** / **mais de uma**.
 
-Com o eixo 1 em **nao** nao ha C, entao os eixos 2 e 4 nao tem valor: as linhas L01 e L02 cobrem as
+Com o eixo 1 em **nao** nao ha C, entao os eixos 2 e 4 nao tem valor: as linhas L01, L02 e L30 cobrem as
 combinacoes dele. Com **mais de uma** linha em conflito, cada C tem o seu valor do eixo 2, e a linha da
 tabela e escolhida pelo **conjunto** de valores presentes. Esse conjunto e fechado: com k nula, cada C so
 pode ser **nulas** ou **so C**; com k nao nula, cada C so pode ser **iguais**, **so k** ou **diferentes**.
-As linhas L13 a L28 enumeram todos os conjuntos possiveis.
+As linhas L13 a L28 enumeram todos os conjuntos possiveis. Com o eixo 3 em **numero distinto**, a linha
+L29 cobre qualquer valor dos eixos 2 e 4.
 
 #### A regra, em duas frases
 
-- **Uma linha em conflito funde** quando e o mesmo orgao e as chaves nao discordam (eixo 2 em nulas,
-  iguais, so C ou so k). E o mesmo criterio do R-80/R-81 para casar: chave que discorda e outro edital;
+- **Uma linha em conflito funde** quando e o mesmo orgao (eixo 3 em **mesmo orgao**) e as chaves nao
+  discordam (eixo 2 em nulas, iguais, so C ou so k). E o mesmo criterio do R-80/R-81 para casar: chave que discorda e outro edital;
   chave nula casa com qualquer uma.
 - **O nome novo so vence quando todas as linhas em conflito fundem**, e, juntas com k, elas tem no maximo
   uma chave (senao M precisaria de duas). Em qualquer outro caso nenhuma linha funde, M fica com o nome
   atual e o conflito vai para o log. Nao ha fusao parcial.
 
 No codigo (`src/database/manager.py`), a primeira frase e o dicionario `_VEREDITO_DO_CONFLITO`, um caso
-por par dos eixos 2 e 3, sem caso padrao; a segunda e `_decidir_nome`, que nao escreve nada e devolve o
-nome final, as linhas a fundir e a chave herdada; a fusao e `_fundir_na_casada`.
+por par dos eixos 2 e 3 (cinco valores por tres), sem caso padrao; a segunda e `_decidir_nome`, que nao
+escreve nada e devolve o nome final, as linhas a fundir e a chave herdada; a fusao e `_fundir_na_casada`.
 
 #### A tabela
 
@@ -119,7 +127,8 @@ Pre-condicao **L00**: nome novo vazio, ou igual ao atual byte a byte. Nao ha tro
 log, `Fundido` e uma linha INFO por linha fundida (`Fundido id=<C> (<nome>) em id=<M>; estado preservado:
 <estado>.`), e `COLISAO DE NOME` e uma linha WARNING so, com o nome novo, os ids e nomes em conflito, o nome
 mantido, o id de M e o motivo (`outro orgao`, `outro edital do mesmo orgao` ou `as linhas em conflito sao
-editais distintos entre si`).
+editais distintos entre si` ou `numero distinto no nome`). `Fundido` so sai depois do commit da escrita:
+escrita revertida nao anuncia fusao nenhuma.
 
 | Linha | Eixo 1 | Eixo 4 | Eixo 2 (conjunto) | Eixo 3 | Nome final | Funde | Chave final | Log | Teste |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -130,7 +139,7 @@ editais distintos entre si`).
 | L04 | sim | uma | iguais | mesmo orgao | novo | C | k | `Fundido` | `test_linha_da_tabela_de_nome[L04]` |
 | L05 | sim | uma | so C | mesmo orgao | novo | C | a de C (herdada) | `Fundido` | `test_linha_da_tabela_de_nome[L05]` |
 | L06 | sim | uma | so k | mesmo orgao | novo | C | k | `Fundido` | `test_linha_da_tabela_de_nome[L06]` |
-| L07 | sim | uma | diferentes | mesmo orgao | atual | nada | k | `COLISAO DE NOME` (outro edital do mesmo orgao) | `test_linha_da_tabela_de_nome[L07]` |
+| L07 | sim | uma | diferentes | mesmo orgao | atual | nada | k | `COLISAO DE NOME` (outro edital do mesmo orgao) | `test_linha_da_tabela_de_nome[L07]`, `test_chave_que_difere_so_por_espaco_e_outro_edital_na_fusao` |
 | L08 | sim | uma | nulas | outro orgao | atual | nada | nula | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L08]` |
 | L09 | sim | uma | iguais | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L09]` |
 | L10 | sim | uma | so C | outro orgao | atual | nada | nula | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L10]` |
@@ -152,6 +161,8 @@ editais distintos entre si`).
 | L26 | sim | mais de uma | {so k} | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L26]` |
 | L27 | sim | mais de uma | {diferentes} | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L27]` |
 | L28 | sim | mais de uma | qualquer conjunto misto | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L28]` |
+| L29 | sim | uma ou mais de uma | qualquer conjunto | numero distinto | atual | nada | k | `COLISAO DE NOME` (numero distinto no nome) | `test_linha_da_tabela_de_nome[L29]`, `test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf` |
+| L30 | nao | - | - | numero distinto | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L30]` |
 
 Por que cada decisao:
 
@@ -171,6 +182,15 @@ Por que cada decisao:
   o nome que tem, e a linha do outro orgao fica intacta. Vale com qualquer chave, iguais inclusive: a regra
   de fusao exige o mesmo orgao. E a classe do quarto defeito: o cenario exato do parecer que o achou e a
   linha L12, e `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` continua sendo a prova dele.
+- **L29.** `mesma_entidade` diz que "Concurso TRF 2" e "Concurso TRF 6" sao o mesmo orgao: ela so olha
+  tokens de letras, e o numero, que e o que distingue um tribunal do outro, nao entra. Medido em producao em
+  01/12/2026: tres linhas da area TI, "Concurso TRF 3 (MS/SP)", "Concurso TRF 2" e "Concurso TRF 6", todas
+  sem chave, formam um grupo que a fusao apagaria. Quando os dois nomes trazem numero e os numeros
+  discordam, o caso e duvidoso, e caso duvidoso nao apaga linha: nada funde, M fica com o nome atual e o
+  conflito vai para o log, com qualquer chave e qualquer quantidade de C. O conserto de `mesma_entidade`,
+  que tambem decide o casamento de identidade, e outra decisao; esta linha so impede a fusao.
+- **L30.** Sem conflito nada se funde, entao o numero distinto nao tem o que vetar: vale o mesmo que em L01
+  e L02.
 
 #### O invariante
 
@@ -200,7 +220,9 @@ Uma transacao so: as linhas fundidas sao apagadas primeiro, os campos preservado
 final e a chave final de M entram no mesmo `UPDATE`**. Assim nunca ha um estado intermediario com a chave
 nova e o nome antigo (ou o contrario) que bata no indice de unicidade: foi o terceiro defeito, provado no
 cenario das tres linhas pelo link (`test_nome_e_chave_finais_no_mesmo_update`). Se a escrita falhar, a
-transacao volta inteira, as linhas fundidas voltam, e o erro sai como `COLISAO DE IDENTIDADE` (R-86).
+transacao volta inteira, as linhas fundidas voltam, e o erro sai como `COLISAO DE IDENTIDADE` (R-86). O log
+`Fundido` so sai depois do commit: anunciar uma fusao que o rollback desfez faria do erro uma mentira no log
+(`test_colisao_na_escrita_deixa_as_duas_linhas_como_estavam`).
 
 O custo de nao fundir foi medido no log de producao em 26/11/2026, enquanto valia o R-99: o caminho
 conservador disparou 109 vezes na historia do bot; a fusao, 7 vezes, a ultima em 15/09/2026. A tabela
