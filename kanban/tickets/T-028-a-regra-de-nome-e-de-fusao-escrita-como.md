@@ -3,14 +3,23 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: backlog
+status: fazendo
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
 toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-identidade-do-concurso.md, CLAUDE.md]
 recursos: []
 afinidade:
-retornos: 0
+retornos: 1
+atualizado: 2026-12-01T17:04-03:00
+branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
+executor: opus
+executor_impl: opus
+corpo_lancado: 2d4326852cb1
+sessao: c282061b-0569-4571-b725-aed5b64ec6dd
+fora_do_toca: [tests/test_concurso_bot.py]
+ponta: 03a0e4a38a518fd4f5cff490e7b82b3b3186843b
+executor_rev: codex
 ---
 # T-028 · A regra de nome e de fusao, escrita como tabela de decisao
 
@@ -21,9 +30,9 @@ O T-020 troca a unicidade da tabela `editais`, de `UNIQUE(area, nome)` para um i
 mesmo nome e chaves diferentes passam a coexistir legalmente, e o `_resolver_nome_sem_colisao` passa a ser
 chamado em situacoes que antes o proprio banco impedia.
 
-Esses estados nunca foram enumerados. O T-020 levou **cinco revisoes e quatro defeitos distintos** na mesma
-funcao, e o diagnostico do arquiteto em 26/11/2026 (SPEC-003 secao 4 item 6) e que a causa raiz nao e nenhuma
-das quatro guardas: e que a regra nunca foi escrita como regra. Nao havia requisito dizendo o que a funcao
+Esses estados nunca foram enumerados. O T-020 levou **seis pareceres e sete rodadas de implementacao**, com **cinco classes de
+defeito distintas** na mesma funcao, e o diagnostico do arquiteto em 26/11/2026 (SPEC-003 secao 4 item 6) e
+que a causa raiz nao e nenhuma das guardas: e que a regra nunca foi escrita como regra. Nao havia requisito dizendo o que a funcao
 deve fazer em cada estado, e por isso cada rodada consertou o caso que o revisor trouxe e o caso seguinte
 ficou.
 
@@ -58,7 +67,35 @@ R-100, e **a primeira entrega e a tabela, nao o codigo**.
       (regra ja provada no T-020, rodada 4)
 - [ ] O criterio unico de nulidade do `pci_id` (`NULL` ou vazio; qualquer outro valor e chave) continua
       valendo, o mesmo na busca, na escrita, na fusao e no indice
+- [ ] **A nulidade se prova por mutacao, nao por teste verde.** O parecer 5 do T-020 mediu que a suite de
+      banco inteira (83 testes, entao) passava com duas mutacoes do criterio, e as duas davam resposta errada
+      em chamada publica: `COALESCE(pci_id, '')` virando `COALESCE(TRIM(pci_id), '')` no indice, e o `TRIM` so
+      no filtro SQL da busca por nome. A rodada 7 fechou as duas. Esta entrega reescreve a funcao, entao as
+      duas mutacoes voltam a ser possiveis: aplique cada uma em worktree descartavel e mostre no relatorio
+      qual teste nomeado morre com ela. Teste que nao mata nenhuma das duas nao conta como prova da nulidade
+- [ ] As duas ressalvas abertas do parecer 6 do T-020, no mesmo arquivo que este ticket toca, sao pagas aqui:
+      a constante `URL_INDICE_GRAN` duplicada no nivel de modulo em `tests/test_database_manager.py` fica com
+      uma definicao so; e o passo `IFSP_NOME.upper()` de `test_item_sem_pci_id_mantem_a_ordem_de_hoje` passa a
+      usar nome ASCII, porque `.upper()` em texto acentuado nao dobra no `COLLATE NOCASE` do SQLite e aquele
+      passo cai no fallback de entidade em vez de exercitar a busca por nome. **Isso nao e afrouxar teste do
+      T-020: e faze-lo exercitar o caminho que ele diz exercitar.** O que o teste afirma nao muda
 - [ ] Nenhuma linha e apagada por caminho que a tabela nao preveja explicitamente
+- [ ] **A tabela ganha um eixo novo na volta 2, e ele veta fusao: o numero que distingue orgao.** Medido em
+      producao em 01/12/2026 (ver nota do arquiteto): o `mesma_entidade` do `src/utils/text.py` diz que
+      «Concurso TRF 2» e «Concurso TRF 6» sao o mesmo orgao, porque o `tokens_nome` so extrai tokens em
+      MAIUSCULA de duas letras ou mais e o numero nao entra. Os conjuntos discriminantes saem identicos,
+      `{trf}`. Com a fusao ligada, um item do TRF 2 casado por entidade na linha do TRF 6 apaga a linha do
+      TRF 2. Regra a cumprir: quando os **dois** nomes trazem numero isolado de 1 a 3 digitos (ano de 4
+      digitos nao conta) e os conjuntos diferem, **nao funde**; mantem o nome atual e loga o conflito, como
+      qualquer outra linha de veto da tabela. Isso entra como linha da tabela, em commit `docs:`, antes do
+      teste e do codigo, pela mesma disciplina do R-100
+- [ ] **A guarda fica no `src/database/manager.py`, nao no `src/utils/text.py`.** Nao conserte o
+      `mesma_entidade` aqui: ele decide tambem o casamento de identidade, provado em cinco revisoes, e mexer
+      nele muda quem casa com quem no sistema inteiro. O defeito dele tem ticket proprio. Aqui a regra e so
+      **nao apagar linha em caso duvidoso**
+- [ ] O teste da linha nova usa os tres nomes reais de producao (`Concurso TRF 3 (MS/SP)`, `Concurso TRF 2`,
+      `Concurso TRF 6`, area TI, `pci_id` nulo nos tres) e afirma que as tres linhas continuam no banco.
+      Prove por mutacao: tirar a guarda tem de matar esse teste
 - [ ] Suite inteira verde; nenhum teste do T-020 afrouxado, renomeado ou apagado. O
       `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` **continua passando**: qualquer tabela que o
       quebre esta errada
@@ -80,6 +117,10 @@ nao existia:
   especifico, afirmando que nao existe estado intermediario que colida.
 - `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` — defeito 4: ja existe no T-020, aqui e
   nao-regressao, e e o teste que diz se a tabela esta certa.
+- `test_nulidade_do_pci_id_sobrevive_as_duas_mutacoes_do_parecer_5` — defeito 5 (parecer 5): grave dois
+  editais de mesmo nome com `pci_id="296538"` e `pci_id="296538 "` e afirme dois ids distintos, cada um
+  legivel pela propria chave. No codigo entregue do T-020 isso devolveu `(1, 2)`; com a mutacao do indice,
+  `(1, 0)` e `COLISAO DE IDENTIDADE`.
 - `test_invariante_nunca_devolve_nome_novo_com_conflito_nao_fundido` — a propriedade, sobre a bateria inteira.
 - um teste por linha da tabela, com o nome que a tabela declara.
 
@@ -115,8 +156,44 @@ simples (R-99). Escreva a funcao nova a partir da tabela, com a forma que a tabe
 com muitas linhas repetidas, isso e sinal de que ela quer ser um dicionario de casos, nao uma cadeia de `if`:
 a sequencia de guardas foi o que falhou quatro vezes.
 
-**O historico esta no repo.** `kanban/relatorios/T-020-revisor-1.md` a `T-020-revisor-4.md` e
-`T-020-implementador-1.md` a `T-020-implementador-5.md`. Leia os quatro pareceres antes de escrever a tabela:
-eles sao os quatro casos reais que ela tem de cobrir.
+**O historico esta no repo, e e maior do que esta nota dizia.** Sao **seis** pareceres
+(`kanban/relatorios/T-020-revisor-1.md` a `T-020-revisor-6.md`) e **sete** rodadas
+(`T-020-implementador-1.md` a `T-020-implementador-7.md`). Corrigido em 01/12/2026, depois de contar os
+arquivos: a nota original dizia quatro e cinco, e quem a seguisse pularia justamente o parecer que mediu a
+lacuna da nulidade. Leia os seis antes de escrever a tabela. O que cada um trouxe:
+
+| Parecer | Veredito | O caso que ele achou |
+| --- | --- | --- |
+| 1 | BLOQUEADO | varias linhas disputando o nome, e a fusao levava uma so |
+| 2 | REPROVADO | a string vazia como chave, e as rechaves por link e por entidade |
+| 3 | REPROVADO | um criterio de nulidade na busca e outro na fusao |
+| 4 | REPROVADO | busca empatada escolhendo a linha do indice, nao a de menor id |
+| 5 | REPROVADO | **duas mutacoes da nulidade passando pela suite inteira**, com erro em chamada publica |
+| 6 | APROVADO COM RESSALVAS | as duas ressalvas de teste que este ticket paga, no aceite |
+
+Os cinco primeiros sao as cinco classes de defeito que a tabela tem de cobrir. O parecer 5 e o mais caro de
+ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como teste verde que nao serve.
 
 **Decisão do arquiteto (2026-11-30 11:39):** Ordem de arquivo, nao de codigo: o T-033 entra antes porque os dois tocam o CLAUDE.md. O T-033 e P- de documentacao e sai rapido; voce nao precisa de nada do comportamento dele. Se por algum motivo o T-033 nao integrar, a alternativa e tirar o CLAUDE.md do toca de um dos dois.
+
+**Decisão do arquiteto (2026-12-01 16:25):** Corrigi o corpo antes de lancar, por contagem de arquivo: a nota do historico mandava ler quatro pareceres e cinco rodadas do T-020, e existem seis e sete. Quem seguisse a nota pularia o parecer 5, que e o unico que mediu defeito sem teste vermelho (duas mutacoes da nulidade passando pela suite). O aceite ganhou a prova por mutacao da nulidade e as duas ressalvas abertas do parecer 6, que caem no mesmo arquivo de teste que este ticket toca.
+
+**Decisão do arquiteto (2026-12-01 16:25):** Porta de mao unica: este ticket e letra G, e a regra de aprovacao humana do esteira.json vale para toda letra G. A integracao espera no corpo uma linha de autorizacao escrita pelo dono, com a data. Implementador e revisor nao escrevem essa linha, e o arquiteto tambem nao. Implementar e revisar podem andar antes dela.
+
+**Decisão do arquiteto (2026-12-01 16:49):** Resolvido antes da revisao, e contra o ticket: o aceite «nenhum teste do T-020 afrouxado, renomeado ou apagado» contradiz o proprio proposito deste ticket, que e trocar o R-99 pelo R-100. Medi a SPEC-003 na linha 169: o R-99 comeca com «Enquanto a regra de nome nao estiver escrita como tabela (R-100)». E divida com prazo, e o prazo e este ticket. Os quatro casos removidos de test_nenhum_caminho_funde_ou_apaga_linha afirmavam literalmente que nada funde, e o comentario deles no arquivo tambem dizia «enquanto». Pela hierarquia (spec acima do ticket), a remocao esta autorizada. Quem errou foi o ticket. O aceite que vale na revisao e: so sairam casos que afirmavam o R-99, e cada estado removido tem agora a sua linha na tabela.
+
+**Decisão do arquiteto (2026-12-01 16:49):** O arquivo fora do toca esta autorizado: tests/test_concurso_bot.py, duas linhas de dado e a docstring. Conferi o diff. O cenario plantava duas grafias sem chave do mesmo orgao, que sob o R-100 passam a fundir; as linhas ganharam chaves que discordam (296538 e 296044) e voltaram a ser dois editais diferentes, que e o estado que o teste quer. Nenhuma asserção mudou. Isso preserva a intencao do teste do T-026 em vez de afrouxa-lo.
+
+**Decisão do arquiteto (2026-12-01 16:54):** Medicao de producao feita pelo arquiteto em 01/12/2026, antes do parecer, sobre as 1945 linhas de editais em leitura (SELECT read-only, nada escrito). O implementador declarou que nao mediu o raio da fusao; aqui esta. Grupos de mesma entidade na mesma area: 60. Com chaves que discordam, que a tabela nao funde: 47. Com chaves compativeis, que podem fundir: 13, consumindo no maximo 14 linhas. Entre esses 13 ha um grupo que a fusao NAO pode tocar: ids 1259, 1318 e 1405 em TI, «Concurso TRF 3 (MS/SP)», «Concurso TRF 2» e «Concurso TRF 6». Sao tres tribunais diferentes, todos com pci_id nulo, e a mesma_entidade do src/utils/text.py diz que sao o mesmo orgao: o tokens_nome extrai so tokens em MAIUSCULA de 2+ letras, entao o numero que E o discriminante nao entra, e o conjunto discriminante de TRF 2 e de TRF 6 e identico, {trf}. Conferido rodando a funcao nos tres pares.
+
+**Decisão do arquiteto (2026-12-01 17:03):** Volta 2: a forma da guarda do numero esta medida, nao chutada. Rodei as duas formas possiveis sobre os pares fundiveis de producao. Numero nos DOIS lados e diferente: 3 pares, todos os tres TRF. Numero em UM lado so: ZERO pares. Entao a regra estreita (exige numero nos dois lados) cobre todo o risco observado e nao custa nenhuma fusao legitima; a regra larga (vetar tambem quando so um lado tem numero) nao ganharia nada hoje e bloquearia fusao futura sem motivo. Fica a estreita. As 13 fusoes legitimas medidas (Campinas, UEPB, UFBA, SEMED Porto Velho, Chapeco, Unitins, Iacanga, UFMS, Patis, Canto do Buriti, Joinville) nao tem numero nos nomes e seguem fundindo.
+
+**Decisão do arquiteto (2026-12-01 17:03):** Sobre as quatro exigencias do parecer 1: todas procedem e nenhuma e discutivel. A exigencia 1 e a mais grave e e regra do projeto, nao gosto do revisor: o INFO «Fundido id=X em id=Y» sai antes do UPDATE final e do commit, entao um rollback deixa no log o anuncio de uma fusao que nao aconteceu, seguido do erro. Isso e erro virando mentira, que e pior que erro virando silencio. As exigencias 3 e 4 sao mutacoes que sobreviveram: o motivo do log nao esta no oraculo (forcar «outro orgao» em toda colisao deixou 285 testes verdes) e a nulidade na decisao de fusao nao esta coberta (strip() nas chaves dos ocupantes apaga um edital cuja chave difere por um espaco, e ninguem reclama). A exigencia 2 fecha de verdade a segunda ressalva do parecer 6, que a volta 1 pagou pela metade.
+
+## Histórico
+- 2026-12-01 16:22 backlog → pronto · liberado: autorizado pelo dono, ultima peca estrutural da fase
+- 2026-12-01 16:25 pronto → fazendo · implementador · opus G- high
+- 2026-12-01 16:49 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-1.md · 25 min · fora do toca: 1 arquivo(s)
+- 2026-12-01 16:49 entregue → revisando · revisor · codex G- high
+- 2026-12-01 17:02 revisando → pronto · revisor: REPROVADO · relatório T-028-revisor-1.md · 14 min · ticket mudou depois do prompt
+- 2026-12-01 17:04 pronto → fazendo · implementador · opus G- high

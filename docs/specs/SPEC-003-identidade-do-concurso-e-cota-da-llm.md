@@ -271,6 +271,25 @@ custa exatamente uma varredura, nao um dia.
   pela implementacao do R-97. Suprimir esse card nao cria silencio, que e o que a regra de fail-open proibe: a
   colisao de identidade continua no log (R-86) e no alerta do dia (R-97), e qualquer outra falha de escrita
   continua no log. O que nao tem acao possivel e o card com botoes quebrados.
+- **R-105** **O numero que distingue o orgao e token discriminante.** Hoje nao e, e a consequencia e
+  casamento de identidade na linha errada. O `tokens_nome` do `src/utils/text.py` extrai so tokens em
+  MAIUSCULA de duas letras ou mais (a expressao casa `[A-ZÀ-Ý]{2,}` entre fronteiras de palavra),
+  entao o numero que nomeia o orgao fica invisivel:
+  "Concurso TRF 2" e "Concurso TRF 6" tem o mesmo conjunto discriminante, `{trf}`, e o `mesma_entidade`
+  responde que sao o mesmo orgao. O `extrair_uf` nao salva o caso, porque exige UF conhecida nos dois nomes.
+  Vale para toda a familia de orgaos numerados do pais: TRF, TRT, TRE, regioes, varas, zonas.
+  **Medido em producao em 01/12/2026**, sobre as 1945 linhas de `editais` em leitura: tres linhas afetadas,
+  todas na area TI e todas com `pci_id` nulo, os ids 1259, 1318 e 1405, "Concurso TRF 3 (MS/SP)",
+  "Concurso TRF 2" e "Concurso TRF 6"; e nenhum par fundivel com numero em um lado so. O estrago de hoje e
+  silencioso: um item do TRF 2 sem chave e sem link conhecido casa por entidade na linha do TRF 6 e grava
+  nela, com o prazo e a fase do outro tribunal. Com a fusao do R-100 ligada, o mesmo erro passa a **apagar**
+  linha, e com ela a estrela do dono. Por isso o R-100 recebe um veto proprio, no `manager.py`, que recusa
+  fundir quando os dois nomes trazem numero isolado de 1 a 3 digitos (ano de 4 digitos nao conta) e os
+  conjuntos diferem: e a guarda de nao apagar no caso duvidoso, e nao substitui esta regra.
+  **Quem cumpre esta regra conserta a heuristica**, e por isso nao e so nao fundir: e casar certo. Mudar o
+  `mesma_entidade` muda quem casa com quem no sistema inteiro, entao a prova pede o veredito de antes e
+  depois sobre a lista real de nomes de producao, par por par, e nenhum par pode mudar de veredito sem linha
+  escrita no ticket.
 
 ## 4. Decisoes do dono
 
