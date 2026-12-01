@@ -84,6 +84,38 @@ fi
 
 # --- dead-man's-switch -------------------------------------------------------
 # Le TELEGRAM_TOKEN/chat do arquivo de segredos (fora do repo) so pra alertar.
+
+# Confirma a entrega lendo o campo "ok" do objeto de resposta com o parser
+# JSON da biblioteca padrao de um python do SISTEMA (nunca da venv: o
+# dead-man existe para avisar quando a varredura quebra, e a varredura roda
+# na venv). A existencia do interpretador nao basta: no Windows o atalho
+# python3 da Microsoft Store aparece no PATH, imprime "Python nao foi
+# encontrado" e sai SEM executar nada, entao cada candidato PROVA que roda,
+# com um import minimo de json. Saidas: 0 = objeto de topo com "ok" booleano
+# true; 1 = corpo parsado, sem "ok" true; 2 = corpo ilegivel como JSON;
+# 3 = nenhum interpretador pode rodar. Nao confirmado = nao entregue
+# (SPEC-003, R-103): qualquer saida diferente de 0 deixa o dia aberto.
+entrega_confirmada() {
+    local corpo="$1" py
+    for py in python3 python; do
+        command -v "$py" >/dev/null 2>&1 || continue
+        "$py" -c 'import json,sys' >/dev/null 2>&1 || continue
+        "$py" - "$corpo" >/dev/null 2>&1 <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8", errors="replace") as f:
+        resposta = json.load(f)
+except Exception:
+    sys.exit(2)
+if isinstance(resposta, dict) and resposta.get("ok") is True:
+    sys.exit(0)
+sys.exit(1)
+PY
+        return $?
+    done
+    return 3
+}
+
 alerta_atraso() {
     local dias="$1"
     local env_file="$MONITOR_ENV_FILE"
@@ -105,25 +137,39 @@ alerta_atraso() {
     # URL base sobrevel so para medir o envio contra servidor local; o padrao
     # e a API de producao, igual a de hoje.
     local base="${MONITOR_TELEGRAM_API_BASE:-https://api.telegram.org}"
-    local resp rc=0
-    resp="$(curl -fsS -m 20 \
+    local corpo_arq status rc=0 entrega=0
+    corpo_arq="$(mktemp "${TMPDIR:-/tmp}/dead_man_resp.XXXXXX")"
+    # Nem o stderr do curl nem o corpo da resposta vao pro log: os dois podem
+    # carregar segredo (host/porta no stderr, token/chat no corpo). O motivo
+    # no log e montado aqui, curto: codigo de saida do curl e, quando houver,
+    # o status HTTP.
+    status="$(curl -fsS -m 20 \
         --data-urlencode "text=⏰ O monitor de concursos está há ${dias} dia(s) sem uma varredura completa (último sucesso: ${2}). Ele segue tentando de hora em hora; a causa aparece nos alertas da própria varredura." \
         -d "chat_id=${chat}" \
-        "${base}/bot${token}/sendMessage" 2>>"$LOG_FILE")" || rc=$?
+        -o "$corpo_arq" -w '%{http_code}' \
+        "${base}/bot${token}/sendMessage" 2>/dev/null)" || rc=$?
     # SPEC-003, R-103: alerta que nao foi entregue nao conta como entregue.
-    # O -f faz HTTP 4xx/5xx falhar (sem ele, 4xx sai com codigo 0) e
-    # "ok":true no corpo e a palavra da API de que a mensagem existe.
-    # So com os dois o dia e marcado; falha loga o motivo e deixa o dia
-    # aberto para o proximo tick tentar de novo.
-    if [[ "$rc" -eq 0 && "$resp" == *'"ok":true'* ]]; then
-        echo "$HOJE" > "$DEAD_MAN_MARK"
-        return 0
+    # O -f faz HTTP 4xx/5xx falhar (sem ele, 4xx sai com codigo 0) e o campo
+    # "ok" do objeto de resposta, lido por parser JSON, e a palavra da API de
+    # que a mensagem existe. So com os dois o dia e marcado; qualquer duvida
+    # loga o motivo e deixa o dia aberto para o proximo tick tentar de novo.
+    if [[ "$rc" -eq 0 ]]; then
+        entrega_confirmada "$corpo_arq" || entrega=$?
+        rm -f "$corpo_arq"
+        if [[ "$entrega" -eq 0 ]]; then
+            echo "$HOJE" > "$DEAD_MAN_MARK"
+            return 0
+        fi
+        case "$entrega" in
+            1) motivo='a API respondeu sem "ok" booleano verdadeiro' ;;
+            2) motivo="a resposta nao pode ser confirmada (corpo ilegivel)" ;;
+            *) motivo="a resposta nao pode ser confirmada (nenhum interpretador json roda)" ;;
+        esac
+        echo "[dead-man] aviso NAO saiu: $motivo; marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
+        return 1
     fi
-    if [[ "$rc" -ne 0 ]]; then
-        echo "[dead-man] aviso NAO saiu: envio falhou (curl exit=$rc; motivo na linha de erro acima); marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
-    else
-        echo "[dead-man] aviso NAO saiu: a API respondeu sem \"ok\":true (${resp:0:120}); marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
-    fi
+    rm -f "$corpo_arq"
+    echo "[dead-man] aviso NAO saiu: envio falhou (curl exit=$rc, http_status=${status:-000}); marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
     return 1
 }
 
