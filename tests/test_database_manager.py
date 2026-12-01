@@ -1597,6 +1597,145 @@ class TestTabelaDeNome:
         avisos = _avisos_de_colisao(caplog, "COLISAO DE NOME", f"Motivo: {NUMERO_DISTINTO}.")
         assert len(avisos) == 1
 
+    @pytest.mark.parametrize("separador", [" ", "_", "-", ".", "/"])
+    def test_numero_em_qualquer_separador_veta_a_fusao(self, db, caplog, separador):
+        """L29 com o numero separado da sigla por qualquer caractere.
+
+        A ADR-0005 define o numero isolado pela mesma normalizacao da decisao
+        de entidade: "TRF_6" e "TRF-6" trazem o numero 6 como "TRF 6". Com o
+        TRF 6 casado pelo link e o item com o nome do TRF 2, nada funde: os
+        dois ids seguem com nome e chave originais, e o veto sai no log.
+        """
+        trf_6, trf_2 = f"Concurso TRF{separador}6", f"Concurso TRF{separador}2"
+        _plantar_linhas(db, _linhas((1, trf_6, None), (2, trf_2, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, trf_2, None) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, f"{trf_2!r} sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, trf_6, None)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, trf_2, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = [
+            (r.levelname, r.getMessage()) for r in caplog.records
+            if "COLISAO DE NOME" in r.getMessage()
+        ]
+        assert len(avisos) == 1
+        nivel, mensagem = avisos[0]
+        assert nivel == "WARNING"
+        assert f"Motivo: {NUMERO_DISTINTO}." in mensagem
+        assert f"mantendo {trf_6!r} em id=1." in mensagem
+
+    def test_numero_distinto_veta_a_fusao_com_chave_so_no_item(self, db, caplog):
+        """L29 com a chave so no item: o numero distinto veta mesmo assim.
+
+        O TRF 6 e o TRF 2 estao no banco sem chave; o item chega com o nome do
+        TRF 2, a chave "296538" e o link do TRF 6. A linha casada ganha a chave
+        do item e mantem o nome dela; a do TRF 2 continua la, sem chave.
+        """
+        _plantar_linhas(db, _linhas((1, TRF_6, None), (2, TRF_2, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, TRF_2, K1) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, "o TRF 2 sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, TRF_6, K1)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, TRF_2, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = _avisos_de_colisao(caplog, "COLISAO DE NOME", f"Motivo: {NUMERO_DISTINTO}.")
+        assert len(avisos) == 1
+
+    @pytest.mark.parametrize("nome_atual, nome_novo", [
+        ("Concurso TRF", "Concurso TRF 2"),
+        ("Concurso TRF 2", "Concurso TRF"),
+    ])
+    def test_numero_em_um_nome_so_continua_fundindo(self, db, caplog, nome_atual, nome_novo):
+        """L03 quando so um dos dois nomes traz numero: e o mesmo orgao.
+
+        A regra estreita da ADR-0005 so veta com numero nos DOIS nomes. Com
+        numero de um lado so, a grafia do nome novo funde na linha casada,
+        que fica com o nome novo, e o log anuncia a fusao.
+        """
+        _plantar_linhas(db, _linhas((1, nome_atual, None), (2, nome_novo, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, nome_novo, None) == 1
+
+        casada = _ler_linha(db, 1)
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, nome_novo, None)
+        assert _ler_linha(db, 2) is None
+        fusoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                  if r.getMessage().startswith("Fundido id=")]
+        assert fusoes == [
+            ("INFO", f"Fundido id=2 ({nome_novo!r}) em id=1; estado preservado: ativo.")
+        ]
+        assert not any("COLISAO DE NOME" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.parametrize("nome_atual, nome_novo", [
+        ("TRF 2", "Concurso TRF 2"),
+        ("Concurso TRF_2", "Concurso TRF 2"),
+    ])
+    def test_numero_igual_pelo_valor_continua_fundindo(self, db, caplog, nome_atual, nome_novo):
+        """L03 com o mesmo numero nos dois nomes: e o mesmo orgao.
+
+        "TRF 2" e "Concurso TRF 2" trazem o numero 2, e "TRF_2" tambem, pela
+        normalizacao. Os conjuntos de numeros nao diferem, entao a grafia
+        funde na linha casada, que fica com o nome novo.
+        """
+        _plantar_linhas(db, _linhas((1, nome_atual, None), (2, nome_novo, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, nome_novo, None) == 1
+
+        casada = _ler_linha(db, 1)
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, nome_novo, None)
+        assert _ler_linha(db, 2) is None
+        fusoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                  if r.getMessage().startswith("Fundido id=")]
+        assert fusoes == [
+            ("INFO", f"Fundido id=2 ({nome_novo!r}) em id=1; estado preservado: ativo.")
+        ]
+        assert not any("COLISAO DE NOME" in r.getMessage() for r in caplog.records)
+
+    def test_commit_que_falha_nao_anuncia_a_fusao(self, db, caplog):
+        """A fronteira do anuncio e o commit, nao o UPDATE final.
+
+        L03: a grafia "IFSP" funde na linha casada. O UPDATE final passa, e
+        quem recusa e o proprio commit: um gatilho grava uma referencia que a
+        chave estrangeira diferida so confere no commit. O erro sai nomeado, o
+        rollback devolve as duas linhas como estavam, e nenhum `Fundido` sai.
+        """
+        _plantar_linhas(db, _linhas((1, ATUAL, None), (2, "IFSP", None)))
+        db.conn.execute("PRAGMA foreign_keys = ON")
+        db.conn.executescript(
+            """
+            CREATE TABLE ancora (id INTEGER PRIMARY KEY);
+            CREATE TABLE referencia (
+                ancora_id INTEGER REFERENCES ancora(id) DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE TRIGGER commit_recusado AFTER UPDATE ON editais
+            WHEN NEW.status = 'novo'
+            BEGIN
+                INSERT INTO referencia (ancora_id) VALUES (999);
+            END;
+            """
+        )
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, "IFSP", None) == 0
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len(erros) == 1 and "COLISAO DE IDENTIDADE" in erros[0], erros
+        assert "FOREIGN KEY constraint failed" in erros[0]
+        anuncios = [r.getMessage() for r in caplog.records if "Fundido" in r.getMessage()]
+        assert anuncios == [], f"fusao revertida anunciada no log: {anuncios}"
+        casada, grafia = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert (casada["id"], casada["nome"], casada["status"]) == (1, ATUAL, "linha 1")
+        assert grafia is not None, "a grafia fundida nao voltou no rollback"
+        assert (grafia["id"], grafia["nome"], grafia["status"]) == (2, "IFSP", "linha 2")
+
     def test_funde_todos_os_conflitos_nao_um_so(self, db, caplog):
         """O primeiro defeito: varias grafias disputando o nome, e a fusao levava uma.
 
