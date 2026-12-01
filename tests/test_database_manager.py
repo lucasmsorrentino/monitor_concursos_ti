@@ -1647,6 +1647,42 @@ class TestTabelaDeNome:
         avisos = _avisos_de_colisao(caplog, "COLISAO DE NOME", f"Motivo: {NUMERO_DISTINTO}.")
         assert len(avisos) == 1
 
+    @pytest.mark.parametrize("chave_casada, chave_conflito, chave_item, chave_final", [
+        pytest.param(None, None, None, None, id="nulas"),
+        pytest.param(K1, K1, K1, K1, id="iguais"),
+        pytest.param(None, K1, None, None, id="so_conflito"),
+        pytest.param(None, None, K1, K1, id="so_item"),
+        pytest.param(K1, K2, None, K1, id="diferentes"),
+    ])
+    def test_numero_distinto_veta_a_fusao_com_qualquer_chave(
+        self, db, caplog, chave_casada, chave_conflito, chave_item, chave_final
+    ):
+        """L29 vale para todo valor do eixo 2, nao so para as chaves nulas.
+
+        O TRF 6 e casado pelo link e o item traz o nome do TRF 2. Seja qual
+        for a relacao entre a chave do TRF 2 e a chave efetiva do item, nada
+        funde: o TRF 6 mantem o nome e fica com a chave efetiva, o TRF 2
+        continua la com a chave dele, e o veto sai com o motivo numerico.
+        """
+        _plantar_linhas(db, _linhas((1, TRF_6, chave_casada), (2, TRF_2, chave_conflito)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, TRF_2, chave_item) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, "o TRF 2 sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, TRF_6, chave_final)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, TRF_2, chave_conflito)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = [
+            (r.levelname, r.getMessage()) for r in caplog.records
+            if "COLISAO DE NOME" in r.getMessage()
+        ]
+        assert len(avisos) == 1
+        nivel, mensagem = avisos[0]
+        assert nivel == "WARNING"
+        assert f"Motivo: {NUMERO_DISTINTO}." in mensagem
+
     @pytest.mark.parametrize("nome_atual, nome_novo", [
         ("Concurso TRF", "Concurso TRF 2"),
         ("Concurso TRF 2", "Concurso TRF"),
