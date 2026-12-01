@@ -3,23 +3,24 @@ id: T-032
 titulo: O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
 tipo: bug
 nivel: P+
-status: revisando
+status: integrado
 repo: principal
 spec: [SPEC-003, R-103]
 depende_de: [T-024]
 toca: [scripts/run_daily.sh]
 recursos: []
 afinidade:
-retornos: 0
-atualizado: 2026-11-30T11:41-03:00
+retornos: 1
+atualizado: 2026-11-30T22:10-03:00
 branch: t/T-032-o-dead-man-do-run-daily-sh-marca-o-dia-m
-executor: codex-terra
+executor: script
 executor_impl: glm-flash
-corpo_lancado: 32aaafeb120b
+corpo_lancado: d3e09d5ab507
 fora_do_toca: []
-ponta: 9e9c4f9f3b7df0c91a9048493d1b8ee439f212ff
+ponta: 265216bd2713549af47726636531f20e7b585144
 motivo: arquiteto ampliou o aceite: o extrator de chat_ids nunca devolve valor e o aviso nao sai em producao; medido
 executor_rev: codex-terra
+executor_int: script
 ---
 # T-032 · O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega
 
@@ -76,9 +77,29 @@ consertado; este e o mesmo defeito no unico lugar do projeto que nao tem suite p
       destinatario e o envio e tentado
 - [ ] O fallback para `TELEGRAM_CHAT_ID=` continua valendo quando o JSON nao tem `chat_ids`, e chat
       genuinamente ausente nos dois lugares segue em silencio pelo `return 0`, sem gravar o marcador
+- [ ] **Acrescentado pelo arquiteto em 30/11/2026, apos a reprovacao (ver a nota).** O «deu certo» le o
+      campo `ok` do objeto de resposta, com parser de JSON, e nao por busca de texto no corpo. Busca de texto
+      erra nos dois sentidos, e as duas foram medidas pelo revisor: `{"ok":false,"result":{"ok":true}}` passa
+      por entrega e queima o dia, e `{"ok": true}`, com espaco, recusa uma resposta boa
+- [ ] Resposta que nao pode ser confirmada **nao** grava o marcador, inclusive quando o proprio parser nao
+      pode rodar. Nao confirmado e nao entregue (R-103): repetir o aviso na hora seguinte e o lado seguro
+- [ ] O log do caminho de falha nao carrega corpo de resposta externa, URL nem o stderr cru do `curl`. Motivo
+      curto e montado por nos: codigo de saida do `curl` e, quando houver, o status HTTP. Provado com
+      servidor local que devolve um segredo ficticio no corpo e no `description`, e com o `grep` desse
+      segredo no log saindo vazio
 - [ ] Nenhum segredo entra no repo, no log ou na saida do teste
 
 ## Plano de testes
+
+**ERRADO, e o erro e do arquiteto. Corrigido no registro em 30/11/2026, depois da integracao.** A frase
+abaixo dizia que nao ha suite de shell neste projeto. Ha, e em dois arquivos: `tests/test_run_daily.py`
+testa o gate de espera DESTE MESMO script por subprocess, com `REPO_DIR` apontando para uma arvore falsa em
+`tmp_path`, com o `main.py` dublado e o `flock` dublado, e a propria docstring dele cita
+`tests/test_diagnostico_producao.py` como molde anterior de teste de script de shell no repo. Eu afirmei a
+ausencia sem rodar um `grep`, e a conta disso foram tres voltas de medicao manual num bloco que podia ter
+regressao versionada desde a primeira, sem dependencia nova nenhuma. O comportamento entregue esta certo e
+foi medido, e por isso integrou; o que faltou foi a rede de seguranca, e ela tem ticket proprio. O texto
+original fica abaixo, sem edicao, porque ticket nao se reescreve para parecer melhor:
 
 Nao ha suite de shell neste projeto, e **nao e para criar uma**: sem dependencia nova. Entao o oraculo e
 medicao manual, feita por voce, com os numeros no relatorio, e o criterio de prova e o laco vermelho do tipo
@@ -126,6 +147,12 @@ escrito e integrado quando este ticket citar.
 
 **Decisão do arquiteto (2026-11-30 11:41):** ARQUITETO, depois da volta 2, duas coisas para o revisor ler. PRIMEIRA: a emenda minima que eu sugeri na nota anterior (soltar a aspa final do padrao) estava ERRADA, e o implementador acertou em medir em vez de aceitar. O argumento dele e que -m1 limita linha e nao ocorrencia, entao num JSON de uma linha com varios alvos o grep -o emite uma ocorrencia por alvo e o chat sairia multilinha. Conferi no monitor.env de producao, sem imprimir id nenhum: o arquivo tem 3 alvos e o grep -o emite 3 ocorrencias. Ou seja, a minha emenda teria entregue tres ids colados num campo chat_id e o aviso continuaria nao saindo, agora por outro motivo. A forma robusta que ele escolheu (conteudo do colchete mais head -n1) e a certa, e a justificativa esta medida no anexo B, M5 e M6. Terceira vez na fase que um implementador me corrige medindo: minha sugestao de conserto de uma linha vale como hipotese, nao como instrucao, e vou escrever isso na retro. SEGUNDA, nevoa declarada, aceita, SEM pedir volta: o pipeline extrai [0-9]+, sem sinal. Id de grupo do Telegram e negativo, e nesse caso o extrator devolveria o numero sem o menos, ou seja, um destino errado em silencio. Medi em producao: nenhum dos chat_ids de hoje tem sinal de menos, e o id que o extrator devolve e identico ao que um pipeline que aceita sinal devolveria. Entao nao e defeito vivo, e o defeito que este ticket conserta e o que impede o aviso de sair. O remendo seria de quatro caracteres, e eu nao gasto uma volta por hipotese. A condicao que me faz abrir ticket: qualquer area passar a apontar para um chat de grupo, que tem id negativo. Isso fica no RESSALVAS com a condicao escrita.
 
+**Decisão do arquiteto (2026-11-30 11:46):** ARQUITETO sobre a reprovacao, volta 3. As duas exigencias do revisor estao aceitas e eu as reproduzi por leitura: o grep de substring '"ok":true' casa dentro de {"ok":false,"result":{"ok":true}}, que grava o marcador numa resposta que declara falha, e nao casa em {"ok": true} com espaco, que recusa uma resposta boa. A primeira e a pior e e exatamente a classe de defeito que este ticket existe para matar: queimar o dia do aviso. Como satisfazer, e esta e a minha decisao para voce nao ter de escolher no escuro: (1) leia o campo de verdade, com json da biblioteca padrao do python3 do sistema, nao do venv. Medi no notebook: /usr/bin/python3 e 3.12.3 e o json da stdlib responde. Por que o do sistema e nao o do venv: o dead-man e o aviso de que a varredura quebrou, e a varredura roda no venv; amarrar o aviso ao mesmo interprete que pode estar quebrado tira o sentido dele. Resolva o interprete por 'command -v python3 || command -v python' para voce poder medir no Git Bash tambem, e relate os dois ramos. (2) Se o interprete nao existir, ou se a resposta nao puder ser confirmada por qualquer motivo, NAO grave o marcador. Nao confirmado e nao entregue, e repetir o aviso na proxima hora e o lado seguro: duplicata incomoda, dia queimado cega. Isso e o R-103 e nao e negociavel. (3) A sanitizacao: pare de gravar corpo de resposta externa no log. O que vai para o log e motivo curto e seguro, feito por voce: o codigo de saida do curl e, quando houver, o status HTTP. Nunca o corpo, nunca a URL, nunca o stderr cru do curl. Prove com medicao: servidor local que devolve um segredo ficticio reconhecivel no corpo e no campo description, e depois grep desse segredo no log, que tem de sair vazio. A regra do projeto e clara e o script escreve direto no arquivo, sem passar pelo FormatterSemSegredos do python, que e justamente por isso que ninguem o protege aqui. Limites: so o bloco do dead-man, so o scripts/run_daily.sh, nada de suite de shell, nada de dependencia nova (jq existe no notebook mas nao e garantido e nao entra). Os quatro commits ja feitos ficam.
+
+**Decisão do arquiteto (2026-11-30 21:49):** ARQUITETO, emenda a nota da volta 3, e de novo um erro meu que a propria medicao mostrou. Eu mandei resolver o interpretador por 'command -v python3 || command -v python'. Isso e armadilha no Windows: a saida do agente que caiu mostra que 'command -v python3' acha /c/Users/Lucas/AppData/Local/Microsoft/WindowsApps/python3, que e o atalho da Microsoft Store e nao um python; rodar ele imprime 'Python nao foi encontrado' e nao executa nada. Quem funciona nesta maquina e 'python', em /c/Python314/python. No notebook de producao, que e Linux, /usr/bin/python3 e real e e 3.12.3, medido. Entao a resolucao nao pode olhar existencia: ela tem de PROVAR que o interpretador roda, executando algo minimo e conferindo o codigo de saida, e so entao usar aquele. Tente python3 primeiro, caia para python, e se nenhum dos dois rodar o campo nao pode ser confirmado, o que pelo item 2 do aceite significa nao gravar o marcador. Relate os dois ramos com a medicao de cada um, e diga qual interpretador foi usado em cada caso que voce mediu. Nada mais muda na decisao anterior.
+
+**Decisão do arquiteto (2026-11-30 22:06):** ARQUITETO: a pendencia que o implementador me passou esta fechada, medida na maquina de producao. Ele nao pode medir o ramo do python3 porque aqui so existe o atalho da Microsoft Store. Peguei a funcao entrega_confirmada VERBATIM do worktree, por sed da assinatura ate o fecha-chaves, mandei para o notebook num arquivo de /tmp, rodei e apaguei. Nao toquei repo, banco, log nem o monitor.env, e nenhum corpo tinha segredo. Resultado da prova de execucao la: python3 resolve para /usr/bin/python3, 3.12.3, e PASSA; python nao existe no PATH e e reprovado. Ou seja, o primeiro ramo e o que vale em producao, e o segundo e o que vale na maquina de desenvolvimento, onde o atalho da Store sai com codigo 49 sem executar. Os dois ramos estao medidos, cada um na maquina onde ele acontece. E a funcao contra sete corpos sinteticos, com o python3 real: ok compacto 0, ok com espaco 0, {"ok":false,"result":{"ok":true}} 1, ok ausente 1, ok como string 1, corpo ilegivel 2, lista no topo 1. Os dois casos que o revisor reproduziu na reprovacao sao os dois do meio, e os dois agora dao o resultado certo no interpretador que a producao vai usar. Esta nota entrou depois do lancamento da revisao desta volta, entao o revisor desta passada nao a viu.
+
 ## Histórico
 - 2026-11-30 11:11 backlog → pronto · liberado: dono liberou em 30/11/2026: os dois pagam divida criada pelo T-024
 - 2026-11-30 11:11 pronto → fazendo · implementador · glm-flash P+ high
@@ -134,3 +161,12 @@ escrito e integrado quando este ticket citar.
 - 2026-11-30 11:31 pronto → fazendo · implementador · glm-flash P+ high
 - 2026-11-30 11:41 fazendo → entregue · implementador: ENTREGUE · relatório T-032-implementador-2.md · 11 min · ticket mudou depois do prompt
 - 2026-11-30 11:41 entregue → revisando · revisor · codex-terra M- medium
+- 2026-11-30 11:46 revisando → pronto · revisor: REPROVADO · relatório T-032-revisor-1.md · 5 min
+- 2026-11-30 11:46 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-11-30 21:49 fazendo → pronto · relançado: agente caiu com codigo 4 depois de ler o ticket e antes de escrever qualquer linha; worktree limpo em 9e9c4f9
+- 2026-11-30 21:49 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-11-30 22:05 fazendo → entregue · implementador: ENTREGUE · relatório T-032-implementador-3.md · 16 min
+- 2026-11-30 22:05 entregue → revisando · revisor · codex-terra M- medium
+- 2026-11-30 22:09 revisando → aprovado · revisor: APROVADO · relatório T-032-revisor-2.md · 4 min · ticket mudou depois do prompt
+- 2026-11-30 22:09 aprovado → integrando · integrador · script
+- 2026-11-30 22:10 integrando → integrado · integrador: INTEGRADO · relatório T-032-integrador-1.md · 1 min

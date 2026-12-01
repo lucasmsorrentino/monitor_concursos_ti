@@ -1,0 +1,23 @@
+APROVADO COM RRESSALVAS
+Esteira: revisor · codex-terra (gpt-6.1-terra) · nível M- · esforço medium · 2026-11-30 22:05 → 2026-11-30 22:09 (4 min)
+Resumo: Revisado o conserto do dead-man, a extração do destinatário e a confirmação JSON. A evidência independente cobre os caminhos principais; o plano escolhe medição manual em vez de suíte de shell.
+Arquivos: `scripts/run_daily.sh` (único arquivo no diff, dentro do toca).
+Commits, na ordem: `fc2f1d6 fix: dead-man so marca o dia quando o aviso sai de verdade`; `eb2c8a9 docs: dead-man documenta a entrega como condicao do marcador`; `81e55bc fix: chat do dead-man sai do JSON de alvos de verdade`; `9e9c4f9 docs: extrator do chat_ids documenta o que tolera e por que o primeiro id`; `165c098 fix: dead-man confirma o ok com parser json e loga so motivo seguro`; `265216b docs: dead-man documenta a confirmacao por parser e o log sanitizado`.
+
+## Spec
+A dependência T-024 é ancestral de HEAD. A SPEC-003, linhas 254–255, exige marcar só após envio bem-sucedido. Em `scripts/run_daily.sh:150-183`, falha do curl ou resposta não confirmada deixa o marcador aberto; `scripts/run_daily.sh:108-124` exige `ok` booleano verdadeiro no objeto de topo. O JSON de alvos alimenta o destinatário em `scripts/run_daily.sh:139`; o fallback e a saída silenciosa constam das linhas 140–141. As alterações de execução estão no bloco do dead-man; o comentário inicial também foi atualizado. Não encontrei conflito com R-103.
+
+Ressalva aceita pelo arquiteto: `scripts/run_daily.sh:139` remove o sinal de IDs negativos. Se alguma área passar a usar chat de grupo, abrir ticket P, toca `scripts/run_daily.sh`, para preservar o sinal e medir envio ao destino correto.
+
+## Prova
+Comando executado em worktree destacado na base `4686c4d` e na ponta `265216b`: `"C:/Users/Lucas/Documents/automation/monitor_concursos/.venv/Scripts/python.exe" -m pytest -q -rs`, sem marcadores ou variáveis de teste adicionais: base 690 passed, 0 failed, 0 skipped (54,55 s); ponta 690 passed, 0 failed, 0 skipped (53,24 s). A conta fecha: nenhum teste novo. O implementador informou 690/0/0 na ponta e 690/0/0 na base intermediária `9e9c4f9`; minha base é a integração real. Lint não configurado; `bash -n scripts/run_daily.sh` passou. `git grep -n '\[DEBUG-'` não retornou ocorrências.
+
+Medi por sonda temporária que carrega as funções reais e usa servidor HTTP local, token fictício e JSON com chat fictício: HTTP 200 com `{"ok": true}` deu rc 0, POST ao chat esperado e marcador presente; `{"ok":false,"result":{"ok":true}}` deu rc 1 e marcador ausente; HTTP 400 com segredo fictício em `description` deu rc 1, marcador ausente e nenhuma ocorrência do segredo no log. Outra sonda, com curl simulado, confirmou JSON inválido e falha HTTP sem marcador, e resposta compacta verdadeira com marcador. Não executei independentemente todos os cenários alegados pelo implementador, incluindo fallback de chat, ausência de interpretador e o script completo; a inspeção indica os respectivos ramos, mas não substitui essas medições.
+
+Mutaçao medida em worktree descartável: troquei `is True` por `is False`, confirmei o diff e repeti a sonda HTTP. O sucesso passou a falhar e o falso aninhado passou a gravar marcador, detectando a mutação. Não foram feitas mutações para cada item de aceite. Não há commit `test:` nem regressão versionada: o plano do ticket proíbe infraestrutura de shell e escolhe oráculo manual. Ressalva de processo: não pude verificar o vermelho original por commit; as alegações históricas do implementador não são prova independente. Testes que nascem verdes: nenhum teste novo versionado; as guardas manuais declaradas pelo implementador não foram todas repetidas.
+
+## Padrões
+Sem dependência nova e sem alteração fora do toca. O log examinado não expôs o segredo fictício; a implementação descarta corpo e stderr externos. O código deixa a varredura principal fora do diff. A ausência de regressão automatizada deixa o comportamento vulnerável a alterações futuras: sugestão ao arquiteto, ticket M «Criar costura de teste para o dead-man», toca a definir junto com a estratégia de teste, pois o ticket atual proíbe infraestrutura de shell.
+
+Desvios e riscos: a medição independente foi parcial e a mutação cobriu a confirmação JSON, não cada critério. O ramo de `python3` real de produção não foi medido nesta revisão. A decisão de aceitar o risco de ID negativo é do arquiteto.
+Pendências: avaliar a costura automatizada em ticket próprio; abrir a correção de IDs negativos se houver chat de grupo; medir o interpretador do sistema no ambiente de produção quando disponível.

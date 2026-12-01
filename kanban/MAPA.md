@@ -1,13 +1,13 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-11-30 11:41. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-11-30 22:10. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 33 tickets: 7 backlog, 1 revisando, 25 integrado
+- 34 tickets: 8 backlog, 26 integrado
 - Caminho crítico restante (peso 13): T-021 → T-024 → T-031 → T-033 → T-028 → T-027 → T-029
 - Ondas: 8; paralelismo máximo: 17 tickets numa onda
-- Validação: 0 erro(s), 3 aviso(s)
+- Validação: 0 erro(s), 5 aviso(s)
 
 ## Ondas — o que vem antes e o que roda junto
 
@@ -58,15 +58,16 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-011 | P+ | glm-flash (high) | principal | integrado | Docs: README, CLAUDE.md e roteiro de deploy |
 | T-019 | M- | glm | principal | backlog | O concurso filtrado pelo MCP que o Gran acha depois |
 | T-031 ★ | P+ | glm-flash (high) | principal | integrado | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
-| T-032 | P+ | glm-flash (high) | principal | revisando | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
+| T-032 | P+ | glm-flash (high) | principal | integrado | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
 
-### Onda 4 — depois de T-011, T-019, T-031 (3 em paralelo)
+### Onda 4 — depois de T-011, T-019, T-031, T-032 (4 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-012 | P- | glm-flash | principal | integrado | Deploy no notebook de producao |
 | T-030 | M- | glm | principal | backlog | O alerta de credencial e de cota tambem sai na rodada interrompida |
 | T-033 ★ | P- | glm-flash | principal | backlog | Os documentos que envelheceram sozinhos: a chave que o loader ja repassa e a contagem de testes escrita a mao |
+| T-034 | M- | glm | principal | backlog | A regressao versionada do dead-man, no molde de teste de shell que o repo ja tem |
 
 ### Onda 5 — depois de T-020, T-026, T-033 (1 em paralelo)
 
@@ -145,6 +146,7 @@ graph LR
     T012["T-012 · P- · Deploy no notebook de producao"]
     T030["T-030 · M- · O alerta de credencial e de cota tambem "]
     T033["T-033 · P- · Os documentos que envelheceram sozinhos:"]
+    T034["T-034 · M- · A regressao versionada do dead-man, no m"]
   end
   subgraph O5["Onda 5"]
     T028["T-028 · G- · A regra de nome e de fusao, escrita como"]
@@ -186,10 +188,9 @@ graph LR
   T024 --> T031
   T024 --> T032
   T031 --> T033
+  T032 --> T034
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031 integrado
-  classDef revisando fill:#ede9fe,stroke:#7c3aed
-  class T032 revisando
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032 integrado
   classDef critico stroke-width:3px
   class T021,T024,T031,T033,T028,T027,T029 critico
 ```
