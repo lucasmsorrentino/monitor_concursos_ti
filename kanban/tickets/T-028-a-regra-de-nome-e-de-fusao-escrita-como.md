@@ -3,24 +3,24 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: revisando
+status: fazendo
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
 toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-identidade-do-concurso.md, CLAUDE.md]
 recursos: []
 afinidade:
-retornos: 2
-atualizado: 2026-12-01T19:40-03:00
+retornos: 3
+atualizado: 2026-12-01T19:50-03:00
 branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
-executor: codex
+executor: opus
 executor_impl: opus
-corpo_lancado: 152781c3dbd9
-sessao: c89e1493-3bc0-4085-8309-199bf2d97c07
+corpo_lancado: 14ed6b33bd30
+sessao: c0d39652-cea8-4600-aa0a-604079980396
 fora_do_toca: [tests/test_concurso_bot.py]
 ponta: f1e9d0dc37c011b19e6f88a8ce70a2862bf626a0
 executor_rev: codex
-motivo: decisao do arquiteto: volta 3 no mesmo nivel, restrita as tres exigencias do parecer 2
+motivo: volta 4 restrita aos tres casos do parecer 3, com criterio de parada escrito
 ---
 # T-028 · A regra de nome e de fusao, escrita como tabela de decisao
 
@@ -114,6 +114,18 @@ R-100, e **a primeira entrega e a tabela, nao o codigo**.
       do commit nao tem prova hoje
 - [ ] Os dois limites da guarda numerica ficam provados por mutacao, nos dois sentidos: numero igual continua
       fundindo, numero diferente nunca funde
+- [ ] **Volta 4, e so isto: os tres casos que o parecer 3 mediu, com os nomes dele.** Plante os ids 1 e 2 na
+      area TI, os dois sem `pci_id`, com links distintos, e atualize pelo link do id 1 com o nome do id 2.
+      Confira por `buscar_registro`. Na fusao exija o nome novo no id 1, a ausencia do id 2 e o INFO
+      `Fundido`; no veto exija os dois registros originais, o WARNING com `Motivo: numero distinto no nome.`
+      e **nenhum** `Fundido`:
+      - **L03**, `Concurso TRF 02` x `Concurso TRF 02 2`: funde. Mata a mutacao que compara palavra em vez
+        de inteiro.
+      - **L03**, `Concurso TRF 2026` x `Concurso TRF 2 2026`: funde. Mata a mutacao que aceita quatro
+        digitos como numero de orgao.
+      - **L29**, `Concurso TRF 123` x `Concurso TRF 2 123`: veta. Mata a mutacao que limita a guarda a dois
+        digitos. **Esta e a unica das tres cujo mutante apaga linha**, e por isso e a que nao pode faltar.
+      Meça cada uma das tres mutacoes de novo e registre, por caso, qual teste morre
 - [ ] Suite inteira verde; nenhum teste do T-020 afrouxado, renomeado ou apagado. O
       `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` **continua passando**: qualquer tabela que o
       quebre esta errada
@@ -214,6 +226,10 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 
 **Decisão do arquiteto (2026-12-01 19:27):** Erro de processo meu, registrado para a retro: eu alarguei um ticket G- no meio do ciclo, entre a volta 1 e a volta 2, em vez de abrir ticket proprio para o eixo novo. Alargar um ticket depois da primeira reprovacao gasta a cota de reprovacoes do que ja estava provado. O que eu devia ter feito e o que vale de agora: achado novo que vira requisito no meio de um ticket em curso entra como ticket proprio, mesmo que isso atrase a integracao, A MENOS que sem ele a entrega seja perigosa em producao, que era o caso aqui; nessa situacao, o eixo entra e a conta de reprovacoes reinicia, dito em nota antes de lancar. Eu nao disse. CONDICAO: se a volta 3 voltar reprovada em qualquer coisa fora das tres exigencias, o ticket quebra e a guarda vira ticket proprio ao lado do conserto da heuristica.
 
+**Decisão do arquiteto (2026-12-01 19:50):** CRITERIO DE PARADA, escrito em 01/12/2026 ANTES de ver o proximo parecer, justamente para nao ser desculpa depois. Tres reprovacoes seguidas, e nas tres o revisor confirmou que o CODIGO esta certo: o que anda e a profundidade da prova. Isso pode nao terminar nunca, porque sempre existe mais uma mutacao. Entao fica a regra, pela mesma ordem de risco que o R-99 ja usava neste projeto: mutacao que sobrevive BLOQUEIA quando o efeito dela e destrutivo (linha some, estrela do dono some, nome atravessa de um orgao para outro) ou quando torna erro silencioso. Mutacao que sobrevive e cujo efeito e deixar de fundir vira RESSALVA, nao bloqueio, e vai para a retro da fase: duplicata que fica e o estado de producao de hoje, e nenhuma linha se perde. Dos tres casos do parecer 3, so o terceiro e destrutivo; os outros dois entram na volta 4 porque sao baratos, nao porque bloqueiam.
+
+**Decisão do arquiteto (2026-12-01 19:50):** Decisao sobre a 3a reprovacao: nao quebra. A condicao que eu escrevi na volta 3 era quebrar se voltasse reprovado FORA das tres exigencias, e este parecer esta dentro da terceira. Volta 4 no mesmo nivel, restrita aos tres casos, com os nomes e os resultados que o proprio parecer mediu e escreveu em tabela. O revisor nao esta sendo dificil: cada um dos tres e mutacao nomeada com efeito medido, e um deles apaga linha. Mas tambem nao se faz volta 5 por prova nao destrutiva: vale o criterio de parada da nota acima.
+
 ## Histórico
 - 2026-12-01 16:22 backlog → pronto · liberado: autorizado pelo dono, ultima peca estrutural da fase
 - 2026-12-01 16:25 pronto → fazendo · implementador · opus G- high
@@ -228,3 +244,6 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 - 2026-12-01 19:27 pronto → fazendo · implementador · opus G- high
 - 2026-12-01 19:40 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-3.md · 14 min · fora do toca: 1 arquivo(s)
 - 2026-12-01 19:40 entregue → revisando · revisor · codex G- high
+- 2026-12-01 19:50 revisando → bloqueado · revisor: REPROVADO · relatório T-028-revisor-3.md · 10 min
+- 2026-12-01 19:50 bloqueado → pronto · manual: volta 4 restrita aos tres casos do parecer 3, com criterio de parada escrito
+- 2026-12-01 19:50 pronto → fazendo · implementador · opus G- high
