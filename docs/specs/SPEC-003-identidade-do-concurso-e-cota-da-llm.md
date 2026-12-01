@@ -271,25 +271,39 @@ custa exatamente uma varredura, nao um dia.
   pela implementacao do R-97. Suprimir esse card nao cria silencio, que e o que a regra de fail-open proibe: a
   colisao de identidade continua no log (R-86) e no alerta do dia (R-97), e qualquer outra falha de escrita
   continua no log. O que nao tem acao possivel e o card com botoes quebrados.
-- **R-105** **O numero que distingue o orgao e token discriminante.** Hoje nao e, e a consequencia e
-  casamento de identidade na linha errada. O `tokens_nome` do `src/utils/text.py` extrai so tokens em
-  MAIUSCULA de duas letras ou mais (a expressao casa `[A-ZÀ-Ý]{2,}` entre fronteiras de palavra),
-  entao o numero que nomeia o orgao fica invisivel:
-  "Concurso TRF 2" e "Concurso TRF 6" tem o mesmo conjunto discriminante, `{trf}`, e o `mesma_entidade`
-  responde que sao o mesmo orgao. O `extrair_uf` nao salva o caso, porque exige UF conhecida nos dois nomes.
-  Vale para toda a familia de orgaos numerados do pais: TRF, TRT, TRE, regioes, varas, zonas.
-  **Medido em producao em 01/12/2026**, sobre as 1945 linhas de `editais` em leitura: tres linhas afetadas,
-  todas na area TI e todas com `pci_id` nulo, os ids 1259, 1318 e 1405, "Concurso TRF 3 (MS/SP)",
-  "Concurso TRF 2" e "Concurso TRF 6"; e nenhum par fundivel com numero em um lado so. O estrago de hoje e
-  silencioso: um item do TRF 2 sem chave e sem link conhecido casa por entidade na linha do TRF 6 e grava
-  nela, com o prazo e a fase do outro tribunal. Com a fusao do R-100 ligada, o mesmo erro passa a **apagar**
-  linha, e com ela a estrela do dono. Por isso o R-100 recebe um veto proprio, no `manager.py`, que recusa
-  fundir quando os dois nomes trazem numero isolado de 1 a 3 digitos (ano de 4 digitos nao conta) e os
-  conjuntos diferem: e a guarda de nao apagar no caso duvidoso, e nao substitui esta regra.
-  **Quem cumpre esta regra conserta a heuristica**, e por isso nao e so nao fundir: e casar certo. Mudar o
-  `mesma_entidade` muda quem casa com quem no sistema inteiro, entao a prova pede o veredito de antes e
-  depois sobre a lista real de nomes de producao, par por par, e nenhum par pode mudar de veredito sem linha
-  escrita no ticket.
+- **R-105** **O numero que nomeia o orgao precisa discriminar, e hoje ele discrimina pela metade.** O
+  `tokens_nome` do `src/utils/text.py` normaliza o nome, quebra em palavras e descarta as de **menos de dois
+  caracteres**, junto com as stopwords. O filtro existe para tirar ruido, e tira tambem o numero de um
+  digito. Dai saem dois defeitos opostos, os dois medidos em 01/12/2026 rodando a funcao:
+
+  | Par | Veredito de hoje | Correto | O que causa |
+  | --- | --- | --- | --- |
+  | "Concurso TRF 2" x "Concurso TRF 6" | mesmo orgao | orgaos diferentes | o `2` e o `6` tem um caractere e somem; sobra `{trf}` nos dois |
+  | "Concurso TRF 2" x "Concurso TRF 10" | orgaos diferentes | orgaos diferentes | o `10` tem dois caracteres e sobrevive |
+  | "Concurso TRF 2a Regiao" x "Concurso TRF 6a Regiao" | orgaos diferentes | orgaos diferentes | o ordinal normaliza para `2a` e `6a`, e discriminam |
+  | "Concurso TRF 2" x "Concurso TRF 2a Regiao" | orgaos diferentes | **mesmo orgao** | uma fonte escreve o ordinal e a outra nao |
+  | "Prefeitura de Patis - MG" x "Prefeitura de Patis MG 2026" | orgaos diferentes | **mesmo orgao** | o ano virou token discriminante |
+
+  **Nao e o `siglas_de`**, que e outra funcao e de fato olha so a CAIXA ALTA; e nem o `extrair_uf`, que exige
+  UF conhecida nos dois nomes e no par dos tribunais nao tem nenhuma.
+
+  A direcao de cima junta orgaos diferentes: um item do TRF 2 que chegue sem `pci_id` e sem link conhecido
+  casa com a linha do TRF 6 e grava nela o prazo e a fase do outro tribunal, em silencio, porque para o
+  codigo foi casamento normal. A direcao de baixo separa o mesmo orgao: a linha nova nasce duplicada porque o
+  ordinal ou o ano entrou no nome de uma fonte so. As duas erram calada; a primeira estraga linha que existe
+  e a segunda cria linha que nao devia existir.
+
+  **Medido em producao em 01/12/2026**, em leitura sobre as 1945 linhas de `editais`: tres linhas no defeito
+  de cima, todas na area TI e com `pci_id` nulo, ids 1259, 1318 e 1405 ("Concurso TRF 3 (MS/SP)",
+  "Concurso TRF 2", "Concurso TRF 6"). A familia de orgaos numerados do pais e grande e esta no banco com 17
+  linhas de ordinal (distritos navais, regioes de TRT, conselhos regionais), mas elas estao protegidas hoje
+  por acidente: ou o ordinal lhes da token de dois caracteres, ou a chave `pci_id` distinta ja veta.
+
+  Enquanto esta regra nao estiver cumprida, o R-100 carrega um veto proprio no `manager.py`: recusa fundir
+  quando os dois nomes trazem numero isolado de 1 a 3 digitos e os conjuntos diferem. E guarda de nao apagar
+  linha no caso duvidoso, nao conserto. **Divida declarada:** quem fecha e esta regra, e quem a cumprir mexe
+  em quem casa com quem no sistema inteiro, entao a prova pede o veredito de antes e depois sobre a lista real
+  de nomes de producao, par por par, sem nenhum par mudando de veredito sem linha escrita.
 
 ## 4. Decisoes do dono
 

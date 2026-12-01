@@ -3,7 +3,7 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: fazendo
+status: revisando
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
@@ -11,14 +11,14 @@ toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-id
 recursos: []
 afinidade:
 retornos: 1
-atualizado: 2026-12-01T17:04-03:00
+atualizado: 2026-12-01T19:16-03:00
 branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
-executor: opus
+executor: codex
 executor_impl: opus
-corpo_lancado: 2d4326852cb1
+corpo_lancado: 402c4e74e774
 sessao: c282061b-0569-4571-b725-aed5b64ec6dd
 fora_do_toca: [tests/test_concurso_bot.py]
-ponta: 03a0e4a38a518fd4f5cff490e7b82b3b3186843b
+ponta: 89be9ca5d5061deb95b9cc98b0b7ef7f39b63c8a
 executor_rev: codex
 ---
 # T-028 · A regra de nome e de fusao, escrita como tabela de decisao
@@ -190,6 +190,8 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 
 **Decisão do arquiteto (2026-12-01 17:03):** Sobre as quatro exigencias do parecer 1: todas procedem e nenhuma e discutivel. A exigencia 1 e a mais grave e e regra do projeto, nao gosto do revisor: o INFO «Fundido id=X em id=Y» sai antes do UPDATE final e do commit, entao um rollback deixa no log o anuncio de uma fusao que nao aconteceu, seguido do erro. Isso e erro virando mentira, que e pior que erro virando silencio. As exigencias 3 e 4 sao mutacoes que sobreviveram: o motivo do log nao esta no oraculo (forcar «outro orgao» em toda colisao deixou 285 testes verdes) e a nulidade na decisao de fusao nao esta coberta (strip() nas chaves dos ocupantes apaga um edital cuja chave difere por um espaco, e ninguem reclama). A exigencia 2 fecha de verdade a segunda ressalva do parecer 6, que a volta 1 pagou pela metade.
 
+**Decisão do arquiteto (2026-12-01 19:15):** Medido depois da volta 2, sobre o desvio do ordinal que o implementador declarou e corretamente nao resolveu sozinho: o ordinal NAO e risco, e a guarda estreita fica como esta. Rodei a funcao. O tokens_nome normaliza e descarta palavra de menos de dois caracteres, entao TRF 2a Regiao e TRF 6a Regiao dao tokens 2a e 6a, que discriminam, e o mesma_entidade ja devolve False: a fusao nunca chega ao eixo do numero nesses pares. A causa real do defeito e o filtro de dois caracteres, que apaga o numero de um digito so. Nenhum par fundivel de producao escapa pelo ordinal (medido: zero). O que eu havia escrito antes, que o tokens_nome le so CAIXA ALTA, e a funcao siglas_de, outra. A causa certa esta na SPEC-003 R-105 e no T-035, os dois corrigidos.
+
 ## Histórico
 - 2026-12-01 16:22 backlog → pronto · liberado: autorizado pelo dono, ultima peca estrutural da fase
 - 2026-12-01 16:25 pronto → fazendo · implementador · opus G- high
@@ -197,3 +199,5 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 - 2026-12-01 16:49 entregue → revisando · revisor · codex G- high
 - 2026-12-01 17:02 revisando → pronto · revisor: REPROVADO · relatório T-028-revisor-1.md · 14 min · ticket mudou depois do prompt
 - 2026-12-01 17:04 pronto → fazendo · implementador · opus G- high
+- 2026-12-01 19:15 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-2.md · 132 min · fora do toca: 1 arquivo(s)
+- 2026-12-01 19:16 entregue → revisando · revisor · codex G- high
