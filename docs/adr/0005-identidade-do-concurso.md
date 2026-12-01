@@ -141,7 +141,7 @@ escrita revertida nao anuncia fusao nenhuma, nem quando quem falha e o proprio `
 | L00 | (pre-condicao) | - | - | - | atual | nada | k | nenhum | `test_linha_da_tabela_de_nome[L00]` |
 | L01 | nao | - | - | mesmo orgao | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L01]` |
 | L02 | nao | - | - | outro orgao | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L02]` |
-| L03 | sim | uma | nulas | mesmo orgao | novo | C | nula | `Fundido` | `test_linha_da_tabela_de_nome[L03]`, `test_numero_em_um_nome_so_continua_fundindo` |
+| L03 | sim | uma | nulas | mesmo orgao | novo | C | nula | `Fundido` | `test_linha_da_tabela_de_nome[L03]`, `test_numero_em_um_nome_so_continua_fundindo`, `test_numero_igual_pelo_valor_continua_fundindo` |
 | L04 | sim | uma | iguais | mesmo orgao | novo | C | k | `Fundido` | `test_linha_da_tabela_de_nome[L04]` |
 | L05 | sim | uma | so C | mesmo orgao | novo | C | a de C (herdada) | `Fundido` | `test_linha_da_tabela_de_nome[L05]` |
 | L06 | sim | uma | so k | mesmo orgao | novo | C | k | `Fundido` | `test_linha_da_tabela_de_nome[L06]` |
