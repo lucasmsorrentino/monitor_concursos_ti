@@ -6,7 +6,7 @@ nivel: P-
 status: backlog
 repo: principal
 spec: [SPEC-001, R-95]
-depende_de: [T-031]
+depende_de: [T-031, T-034]
 toca: [CLAUDE.md, README.md]
 recursos: []
 afinidade:

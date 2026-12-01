@@ -3,14 +3,24 @@ id: T-034
 titulo: A regressao versionada do dead-man, no molde de teste de shell que o repo ja tem
 tipo: codigo
 nivel: M-
-status: backlog
+status: integrado
 repo: principal
 spec: [SPEC-003, R-103]
 depende_de: [T-032]
-toca: [tests/test_run_daily.py]
+toca: [tests/test_run_daily.py, README.md]
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-01T13:35-03:00
+branch: t/T-034-a-regressao-versionada-do-dead-man-no-mo
+executor: script
+executor_impl: glm
+corpo_lancado: 524e948e5deb
+motivo: volta curta: o teste do freio de uma vez por dia, que o implementador achou e mediu na pendencia 4
+fora_do_toca: []
+ponta: d226a801f56baf3b558396502a4b57a5af2def99
+executor_rev: codex-terra
+executor_int: script
 ---
 # T-034 · A regressao versionada do dead-man, no molde de teste de shell que o repo ja tem
 
@@ -55,6 +65,10 @@ infraestrutura nova, no molde que o arquivo ja usa.
       mutacao nao vale e deve ser reescrito
 - [ ] O `scripts/run_daily.sh` **nao muda**. Se um caso parecer impossivel de testar sem mexer no script,
       **nao mexa**: relate qual e, por que, e o que faltaria. Costura nova no script e outro ticket
+- [ ] **Acrescentado pelo arquiteto em 01/12/2026, da pendencia 4 do proprio implementador.** O freio de uma
+      vez por dia do dead-man tem teste: `test_dead_man_avisa_uma_vez_por_dia_depois_de_entregue`, com a
+      varredura quebrada e a API confirmando, dois ticks no mesmo dia e um unico POST. A mutacao que o mata
+      e a linha do `&&` do guarda do marcador trocada por `||`, e ela entra na matriz
 - [ ] Suite verde, e a contagem nova relatada
 
 ## Plano de testes
@@ -112,3 +126,16 @@ seria infraestrutura nova, nasceu da minha propria afirmacao errada de que o pro
 em dois arquivos, e um deles e deste script.
 
 Nao e porta de mao unica e nao tem gate de aprovacao humana: so acrescenta teste.
+
+**Decisão do arquiteto (2026-12-01 13:07):** AO IMPLEMENTADOR, volta 2, e e uma volta curta. O relatorio da volta 1 e o melhor que eu li nesta fase: a matriz de mutacao com toda linha e toda coluna com X, oito mutacoes de uma linha cada, cada uma restaurada byte a byte, e quatro delas com um unico teste que as pega. Conferi o que importava: o scripts/run_daily.sh esta intocado, zero linha de diff, e o worktree esta limpo. Aceito o README fora do toca e ja o acrescentei ao campo, com a ordem declarada em relacao ao T-033, que tambem toca o arquivo. O que eu quero nesta volta e so a sua pendencia 4, que voce mesmo achou e ja mediu: o freio de uma vez por dia do dead-man nao tem teste. Isso importa porque e justamente o que parou as 24 entradas por dia de outubro; se regredir, o Lucas passa a levar um aviso por hora enquanto o monitor esta morto, e nao um por dia. Entao: acrescente test_dead_man_avisa_uma_vez_por_dia_depois_de_entregue, no mesmo molde, com a varredura quebrada e a API confirmando, dois ticks no mesmo dia, e assercao de um unico POST. A mutacao que o mata e a que voce ja identificou, a linha 189 trocando && por ||, e ela entra na matriz como M9, com a saida colada. Nada mais muda: nem o script, nem os nove itens que ja existem, nem a sua decisao do HTTP 200 para o teste do corpo no log, que esta certa e bem justificada (medi que o curl com -f nao baixa corpo no 404, e teste que nao morre de mutacao e guarda sem dente). As outras pendencias eu decido e nao sao suas: a contagem de testes do README e do T-033, o skipif da maquina sem python de sistema fica como nevoa declarada, e a falha de transporte segue coberta pelo 404.
+
+## Histórico
+- 2026-12-01 12:32 backlog → pronto · liberado: dono liberou em 01/12/2026: a rede de seguranca do unico aviso que diz que o monitor parou
+- 2026-12-01 12:32 pronto → fazendo · implementador · glm M-
+- 2026-12-01 13:07 fazendo → pronto · manual: volta curta: o teste do freio de uma vez por dia, que o implementador achou e mediu na pendencia 4
+- 2026-12-01 13:07 pronto → fazendo · implementador · glm M-
+- 2026-12-01 13:26 fazendo → entregue · implementador: ENTREGUE · relatório T-034-implementador-2.md · 19 min
+- 2026-12-01 13:26 entregue → revisando · revisor · codex-terra M+ high
+- 2026-12-01 13:33 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-034-revisor-1.md · 7 min
+- 2026-12-01 13:33 aprovado → integrando · integrador · script
+- 2026-12-01 13:35 integrando → integrado · integrador: INTEGRADO · relatório T-034-integrador-1.md · 2 min

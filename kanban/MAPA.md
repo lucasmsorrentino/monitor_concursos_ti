@@ -1,13 +1,13 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-11-30 22:10. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-01 13:35. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 34 tickets: 8 backlog, 26 integrado
+- 34 tickets: 7 backlog, 27 integrado
 - Caminho crítico restante (peso 13): T-021 → T-024 → T-031 → T-033 → T-028 → T-027 → T-029
-- Ondas: 8; paralelismo máximo: 17 tickets numa onda
-- Validação: 0 erro(s), 5 aviso(s)
+- Ondas: 9; paralelismo máximo: 17 tickets numa onda
+- Validação: 0 erro(s), 3 aviso(s)
 
 ## Ondas — o que vem antes e o que roda junto
 
@@ -60,28 +60,33 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-031 ★ | P+ | glm-flash (high) | principal | integrado | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
 | T-032 | P+ | glm-flash (high) | principal | integrado | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
 
-### Onda 4 — depois de T-011, T-019, T-031, T-032 (4 em paralelo)
+### Onda 4 — depois de T-011, T-019, T-032 (3 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-012 | P- | glm-flash | principal | integrado | Deploy no notebook de producao |
 | T-030 | M- | glm | principal | backlog | O alerta de credencial e de cota tambem sai na rodada interrompida |
-| T-033 ★ | P- | glm-flash | principal | backlog | Os documentos que envelheceram sozinhos: a chave que o loader ja repassa e a contagem de testes escrita a mao |
-| T-034 | M- | glm | principal | backlog | A regressao versionada do dead-man, no molde de teste de shell que o repo ja tem |
+| T-034 | M- | glm | principal | integrado | A regressao versionada do dead-man, no molde de teste de shell que o repo ja tem |
 
-### Onda 5 — depois de T-020, T-026, T-033 (1 em paralelo)
+### Onda 5 — depois de T-031, T-034 (1 em paralelo)
+
+| Ticket | Nível | Executor | Repo | Status | Título |
+|---|---|---|---|---|---|
+| T-033 ★ | P- | glm-flash | principal | backlog | Os documentos que envelheceram sozinhos: a chave que o loader ja repassa e a contagem de testes escrita a mao |
+
+### Onda 6 — depois de T-020, T-026, T-033 (1 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-028 ★ | G- | opus (high) | principal | backlog | A regra de nome e de fusao, escrita como tabela de decisao |
 
-### Onda 6 — depois de T-020, T-026, T-028 (1 em paralelo)
+### Onda 7 — depois de T-020, T-026, T-028 (1 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-027 ★ | M+ | glm (high) | principal | backlog | Identidade e escrita na mesma transacao protegida |
 
-### Onda 7 — depois de T-020, T-026, T-027, T-028 (1 em paralelo)
+### Onda 8 — depois de T-020, T-026, T-027, T-028 (1 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
@@ -145,16 +150,18 @@ graph LR
   subgraph O4["Onda 4"]
     T012["T-012 · P- · Deploy no notebook de producao"]
     T030["T-030 · M- · O alerta de credencial e de cota tambem "]
-    T033["T-033 · P- · Os documentos que envelheceram sozinhos:"]
     T034["T-034 · M- · A regressao versionada do dead-man, no m"]
   end
   subgraph O5["Onda 5"]
-    T028["T-028 · G- · A regra de nome e de fusao, escrita como"]
+    T033["T-033 · P- · Os documentos que envelheceram sozinhos:"]
   end
   subgraph O6["Onda 6"]
-    T027["T-027 · M+ · Identidade e escrita na mesma transacao "]
+    T028["T-028 · G- · A regra de nome e de fusao, escrita como"]
   end
   subgraph O7["Onda 7"]
+    T027["T-027 · M+ · Identidade e escrita na mesma transacao "]
+  end
+  subgraph O8["Onda 8"]
     T029["T-029 · P+ · Constante duplicada e caso acentuado no "]
   end
   T004 --> T009
@@ -188,9 +195,10 @@ graph LR
   T024 --> T031
   T024 --> T032
   T031 --> T033
+  T034 --> T033
   T032 --> T034
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032,T034 integrado
   classDef critico stroke-width:3px
   class T021,T024,T031,T033,T028,T027,T029 critico
 ```
