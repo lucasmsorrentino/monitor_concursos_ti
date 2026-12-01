@@ -3,10 +3,11 @@
 Costura: a execucao do proprio script por subprocess, com REPO_DIR apontando
 para uma arvore falsa em tmp_path (no molde de tests/test_diagnostico_producao.py,
 que ja testa script de shell neste repo). Pega a decisao de rodar ou nao, a
-decisao de gravar ou nao o marcador do aviso, o codigo de saida e o que o tick
-escreve no log. Nao pega o main.py, que e dublado por um executavel falso
-dentro da arvore; nem o flock de verdade, que o Git Bash do Windows nao tem
-(o duble so faz o comando existir); nem o texto do aviso.
+decisao de gravar ou nao o marcador do aviso e o freio que ele impoe (um aviso
+por dia depois de entregue), o codigo de saida e o que o tick escreve no log.
+Nao pega o main.py, que e dublado por um executavel falso dentro da arvore;
+nem o flock de verdade, que o Git Bash do Windows nao tem (o duble so faz o
+comando existir); nem o texto do aviso.
 
 No dead-man, a API do Telegram e dublada por um servidor HTTP local em
 127.0.0.1, alcancado pela variavel MONITOR_TELEGRAM_API_BASE que o script ja
