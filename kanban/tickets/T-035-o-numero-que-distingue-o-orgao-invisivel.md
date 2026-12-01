@@ -88,6 +88,11 @@ Vermelhos no commit `test:`:
 - `test_ano_no_nome_nao_separa_o_mesmo_orgao` — a direcao 2, o par de Patis.
 - `test_numero_de_dois_digitos_continua_discriminando` — «TRF 2» x «TRF 10», que hoje ja acerta e nao pode
   regredir.
+- `test_zero_a_esquerda_nao_cria_orgao_novo` — «Concurso TRF 02» x «Concurso TRF 2», que hoje devolve False
+  e devia devolver True. Achado em 01/12/2026 pelo implementador do ticket da tabela de nome, ao escrever um
+  teste de «numero igual pelo valor» que falhou pelo motivo errado: o `02` tem dois caracteres e vira token,
+  o `2` tem um e some, entao os dois nomes caem em «outro orgao». E a direcao 2 deste ticket num par curto,
+  e e a prova de que a comparacao de numero tem de ser **pelo valor**, nao pela string.
 
 ## Fora do escopo
 - A fusao e a tabela de decisao do nome: entregues no ticket do R-100, que tem guarda propria para a direcao

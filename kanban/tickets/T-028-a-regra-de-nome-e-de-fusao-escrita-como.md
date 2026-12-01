@@ -3,7 +3,7 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: fazendo
+status: revisando
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
@@ -11,14 +11,14 @@ toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-id
 recursos: []
 afinidade:
 retornos: 2
-atualizado: 2026-12-01T19:27-03:00
+atualizado: 2026-12-01T19:40-03:00
 branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
-executor: opus
+executor: codex
 executor_impl: opus
 corpo_lancado: 152781c3dbd9
 sessao: c89e1493-3bc0-4085-8309-199bf2d97c07
 fora_do_toca: [tests/test_concurso_bot.py]
-ponta: 89be9ca5d5061deb95b9cc98b0b7ef7f39b63c8a
+ponta: f1e9d0dc37c011b19e6f88a8ce70a2862bf626a0
 executor_rev: codex
 motivo: decisao do arquiteto: volta 3 no mesmo nivel, restrita as tres exigencias do parecer 2
 ---
@@ -226,3 +226,5 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 - 2026-12-01 19:26 revisando → bloqueado · revisor: REPROVADO · relatório T-028-revisor-2.md · 11 min
 - 2026-12-01 19:27 bloqueado → pronto · manual: decisao do arquiteto: volta 3 no mesmo nivel, restrita as tres exigencias do parecer 2
 - 2026-12-01 19:27 pronto → fazendo · implementador · opus G- high
+- 2026-12-01 19:40 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-3.md · 14 min · fora do toca: 1 arquivo(s)
+- 2026-12-01 19:40 entregue → revisando · revisor · codex G- high
