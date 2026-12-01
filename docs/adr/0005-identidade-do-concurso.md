@@ -167,7 +167,7 @@ escrita revertida nao anuncia fusao nenhuma, nem quando quem falha e o proprio `
 | L26 | sim | mais de uma | {so k} | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L26]` |
 | L27 | sim | mais de uma | {diferentes} | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L27]` |
 | L28 | sim | mais de uma | qualquer conjunto misto | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L28]` |
-| L29 | sim | uma ou mais de uma | qualquer conjunto | numero distinto | atual | nada | k | `COLISAO DE NOME` (numero distinto no nome) | `test_linha_da_tabela_de_nome[L29]`, `test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf`, `test_numero_em_qualquer_separador_veta_a_fusao`, `test_numero_distinto_veta_a_fusao_com_chave_so_no_item` |
+| L29 | sim | uma ou mais de uma | qualquer conjunto | numero distinto | atual | nada | k | `COLISAO DE NOME` (numero distinto no nome) | `test_linha_da_tabela_de_nome[L29]`, `test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf`, `test_numero_em_qualquer_separador_veta_a_fusao`, `test_numero_distinto_veta_a_fusao_com_chave_so_no_item`, `test_numero_distinto_veta_a_fusao_com_qualquer_chave` |
 | L30 | nao | - | - | numero distinto | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L30]` |
 
 Por que cada decisao:
