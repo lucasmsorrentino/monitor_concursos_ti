@@ -3,23 +3,24 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: revisando
+status: fazendo
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
 toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-identidade-do-concurso.md, CLAUDE.md]
 recursos: []
 afinidade:
-retornos: 1
-atualizado: 2026-12-01T19:16-03:00
+retornos: 2
+atualizado: 2026-12-01T19:27-03:00
 branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
-executor: codex
+executor: opus
 executor_impl: opus
-corpo_lancado: 402c4e74e774
-sessao: c282061b-0569-4571-b725-aed5b64ec6dd
+corpo_lancado: 152781c3dbd9
+sessao: c89e1493-3bc0-4085-8309-199bf2d97c07
 fora_do_toca: [tests/test_concurso_bot.py]
 ponta: 89be9ca5d5061deb95b9cc98b0b7ef7f39b63c8a
 executor_rev: codex
+motivo: decisao do arquiteto: volta 3 no mesmo nivel, restrita as tres exigencias do parecer 2
 ---
 # T-028 · A regra de nome e de fusao, escrita como tabela de decisao
 
@@ -96,6 +97,23 @@ R-100, e **a primeira entrega e a tabela, nao o codigo**.
 - [ ] O teste da linha nova usa os tres nomes reais de producao (`Concurso TRF 3 (MS/SP)`, `Concurso TRF 2`,
       `Concurso TRF 6`, area TI, `pci_id` nulo nos tres) e afirma que as tres linhas continuam no banco.
       Prove por mutacao: tirar a guarda tem de matar esse teste
+- [ ] **Volta 3, e so isto: os numeros da guarda saem da MESMA normalizacao que a decisao de entidade usa.**
+      Nao conserte a fronteira do regex. O parecer 2 plantou `Concurso TRF_6` e `Concurso TRF_2` e a ponta
+      **apagou uma linha**, porque o `_` e caractere de palavra e o numero deixou de ser isolado. Medi as
+      cinco grafias em 01/12/2026: `normalizar_nome` devolve `'concurso trf 2'` para `TRF 2`, `TRF_2`,
+      `TRF-2`, `TRF.2` e `TRF/2`, todas iguais. Logo, os numeros do nome se tiram de
+      `normalizar_nome(nome).split()`, tomando as palavras que sao so digitos, e nao de uma varredura do nome
+      cru. Assim a guarda e a heuristica nunca discordam sobre quais sao as palavras, que foi a causa deste
+      defeito, e todo separador fica coberto de uma vez. A ADR-0005 passa a definir numero isolado por essa
+      normalizacao, em commit `docs:` antes do codigo, porque e linha de tabela
+- [ ] O cenario do `_` entra como teste pela API publica (dois ids, nomes e chaves originais preservados, o
+      WARNING com o motivo e **nenhum** `Fundido`), junto das demais grafias de separador
+- [ ] A fronteira do commit fica provada: um caso que faz **o proprio `commit()` falhar**, nao o `UPDATE`, e
+      exige o erro nomeado, o rollback inteiro e nenhum INFO de fusao. O parecer 2 mediu que mover o log para
+      depois do `UPDATE` e antes do `commit()` deixa os 753 testes verdes, entao a regra de anunciar so depois
+      do commit nao tem prova hoje
+- [ ] Os dois limites da guarda numerica ficam provados por mutacao, nos dois sentidos: numero igual continua
+      fundindo, numero diferente nunca funde
 - [ ] Suite inteira verde; nenhum teste do T-020 afrouxado, renomeado ou apagado. O
       `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` **continua passando**: qualquer tabela que o
       quebre esta errada
@@ -192,6 +210,10 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 
 **Decisão do arquiteto (2026-12-01 19:15):** Medido depois da volta 2, sobre o desvio do ordinal que o implementador declarou e corretamente nao resolveu sozinho: o ordinal NAO e risco, e a guarda estreita fica como esta. Rodei a funcao. O tokens_nome normaliza e descarta palavra de menos de dois caracteres, entao TRF 2a Regiao e TRF 6a Regiao dao tokens 2a e 6a, que discriminam, e o mesma_entidade ja devolve False: a fusao nunca chega ao eixo do numero nesses pares. A causa real do defeito e o filtro de dois caracteres, que apaga o numero de um digito so. Nenhum par fundivel de producao escapa pelo ordinal (medido: zero). O que eu havia escrito antes, que o tokens_nome le so CAIXA ALTA, e a funcao siglas_de, outra. A causa certa esta na SPEC-003 R-105 e no T-035, os dois corrigidos.
 
+**Decisão do arquiteto (2026-12-01 19:27):** DECISAO DO ARQUITETO sobre a 2a reprovacao, 01/12/2026: nao sobe de nivel e nao se quebra. Volta 3 no mesmo G-, restrita as tres exigencias do parecer 2 e a nada mais. A razao, lendo os dois pareceres: o ticket nao falhou por ser grande demais para o nivel. A volta 2 fechou as quatro exigencias do parecer 1, e o parecer 2 conferiu e aprovou todo o resto do aceite original: tabela antes do codigo, 31 linhas enumeradas, invariante sobre 320 estados gerados, preservacao de estado e fase, identidade, nulidade, transicao do R-99 e escopo. O que sobrou nos dois pareceres se concentra no eixo que EU acrescentei entre a volta 1 e a volta 2, e na profundidade da prova do log. Subir para G+ nao conserta falta de prova, e quebrar agora separaria a guarda da tabela que ela protege, deixando o R-100 integravel sem ela, que e justamente o risco medido.
+
+**Decisão do arquiteto (2026-12-01 19:27):** Erro de processo meu, registrado para a retro: eu alarguei um ticket G- no meio do ciclo, entre a volta 1 e a volta 2, em vez de abrir ticket proprio para o eixo novo. Alargar um ticket depois da primeira reprovacao gasta a cota de reprovacoes do que ja estava provado. O que eu devia ter feito e o que vale de agora: achado novo que vira requisito no meio de um ticket em curso entra como ticket proprio, mesmo que isso atrase a integracao, A MENOS que sem ele a entrega seja perigosa em producao, que era o caso aqui; nessa situacao, o eixo entra e a conta de reprovacoes reinicia, dito em nota antes de lancar. Eu nao disse. CONDICAO: se a volta 3 voltar reprovada em qualquer coisa fora das tres exigencias, o ticket quebra e a guarda vira ticket proprio ao lado do conserto da heuristica.
+
 ## Histórico
 - 2026-12-01 16:22 backlog → pronto · liberado: autorizado pelo dono, ultima peca estrutural da fase
 - 2026-12-01 16:25 pronto → fazendo · implementador · opus G- high
@@ -201,3 +223,6 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 - 2026-12-01 17:04 pronto → fazendo · implementador · opus G- high
 - 2026-12-01 19:15 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-2.md · 132 min · fora do toca: 1 arquivo(s)
 - 2026-12-01 19:16 entregue → revisando · revisor · codex G- high
+- 2026-12-01 19:26 revisando → bloqueado · revisor: REPROVADO · relatório T-028-revisor-2.md · 11 min
+- 2026-12-01 19:27 bloqueado → pronto · manual: decisao do arquiteto: volta 3 no mesmo nivel, restrita as tres exigencias do parecer 2
+- 2026-12-01 19:27 pronto → fazendo · implementador · opus G- high
