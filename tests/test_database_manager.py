@@ -1686,13 +1686,16 @@ class TestTabelaDeNome:
     @pytest.mark.parametrize("nome_atual, nome_novo", [
         ("Concurso TRF", "Concurso TRF 2"),
         ("Concurso TRF 2", "Concurso TRF"),
+        ("Concurso TRF 2026", "Concurso TRF 2 2026"),
     ])
     def test_numero_em_um_nome_so_continua_fundindo(self, db, caplog, nome_atual, nome_novo):
         """L03 quando so um dos dois nomes traz numero: e o mesmo orgao.
 
         A regra estreita da ADR-0005 so veta com numero nos DOIS nomes. Com
         numero de um lado so, a grafia do nome novo funde na linha casada,
-        que fica com o nome novo, e o log anuncia a fusao.
+        que fica com o nome novo, e o log anuncia a fusao. O ano de quatro
+        digitos nao e numero isolado: "Concurso TRF 2026" nao traz numero, e
+        "Concurso TRF 2 2026" traz so o 2.
         """
         _plantar_linhas(db, _linhas((1, nome_atual, None), (2, nome_novo, None)))
 
@@ -1712,13 +1715,16 @@ class TestTabelaDeNome:
     @pytest.mark.parametrize("nome_atual, nome_novo", [
         ("TRF 2", "Concurso TRF 2"),
         ("Concurso TRF_2", "Concurso TRF 2"),
+        ("Concurso TRF 02", "Concurso TRF 02 2"),
     ])
     def test_numero_igual_pelo_valor_continua_fundindo(self, db, caplog, nome_atual, nome_novo):
         """L03 com o mesmo numero nos dois nomes: e o mesmo orgao.
 
         "TRF 2" e "Concurso TRF 2" trazem o numero 2, e "TRF_2" tambem, pela
-        normalizacao. Os conjuntos de numeros nao diferem, entao a grafia
-        funde na linha casada, que fica com o nome novo.
+        normalizacao. "02" e "2" sao o mesmo numero pelo valor, entao
+        "Concurso TRF 02" e "Concurso TRF 02 2" trazem os dois so o 2. Os
+        conjuntos de numeros nao diferem, entao a grafia funde na linha
+        casada, que fica com o nome novo.
         """
         _plantar_linhas(db, _linhas((1, nome_atual, None), (2, nome_novo, None)))
 
@@ -1734,6 +1740,34 @@ class TestTabelaDeNome:
             ("INFO", f"Fundido id=2 ({nome_novo!r}) em id=1; estado preservado: ativo.")
         ]
         assert not any("COLISAO DE NOME" in r.getMessage() for r in caplog.records)
+
+    def test_numero_de_tres_digitos_veta_a_fusao(self, db, caplog):
+        """L29 no limite de cima do numero isolado: tres digitos contam.
+
+        "Concurso TRF 123" traz o numero 123, e "Concurso TRF 2 123" traz o 2
+        e o 123. Os conjuntos diferem, entao nada funde: os dois ids seguem
+        com nome e chave originais, e o veto sai no log.
+        """
+        atual, novo = "Concurso TRF 123", "Concurso TRF 2 123"
+        _plantar_linhas(db, _linhas((1, atual, None), (2, novo, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, novo, None) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, f"{novo!r} sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, atual, None)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, novo, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = [
+            (r.levelname, r.getMessage()) for r in caplog.records
+            if "COLISAO DE NOME" in r.getMessage()
+        ]
+        assert len(avisos) == 1
+        nivel, mensagem = avisos[0]
+        assert nivel == "WARNING"
+        assert f"Motivo: {NUMERO_DISTINTO}." in mensagem
+        assert f"mantendo {atual!r} em id=1." in mensagem
 
     def test_commit_que_falha_nao_anuncia_a_fusao(self, db, caplog):
         """A fronteira do anuncio e o commit, nao o UPDATE final.
