@@ -1287,12 +1287,26 @@ class TestNomeConservador:
 # tabela manda (nome final da linha casada, quais linhas sobrevivem, chave
 # final, log). Nenhum valor esperado foi lido do comportamento do codigo.
 #
-# Em todo cenario a linha casada e a 1 ("IFSP - SP"): o item chega com o link
-# dela, e quando traz pci_id ou ninguem mais o tem, ou a 1 e a de menor id
-# que o tem. Mesmo orgao: o nome novo e "IFSP". Outro orgao: "TJPR".
+# Em todo cenario a linha casada e a 1: o item chega com o link dela, e
+# quando traz pci_id ou ninguem mais o tem, ou a 1 e a de menor id que o tem.
+# Da L00 a L28 ela se chama "IFSP - SP"; mesmo orgao: o nome novo e "IFSP";
+# outro orgao: "TJPR". Na L29 e na L30, numero distinto: ela e o TRF 6 e o
+# nome novo e o do TRF 2.
 
 K1, K2, K3 = "296538", "296044", "296999"
 ATUAL = "IFSP - SP"
+
+# Os tres nomes reais do grupo medido em producao em 01/12/2026 (area TI,
+# todos sem pci_id), com os ids que tinham la. Tres tribunais diferentes que
+# `mesma_entidade` diz serem o mesmo orgao.
+TRF_3, TRF_2, TRF_6 = "Concurso TRF 3 (MS/SP)", "Concurso TRF 2", "Concurso TRF 6"
+IDS_TRF = {TRF_3: 1259, TRF_2: 1318, TRF_6: 1405}
+
+# Os motivos do `COLISAO DE NOME`, como a ADR-0005 os escreve.
+OUTRO_ORGAO = "outro orgao"
+OUTRO_EDITAL = "outro edital do mesmo orgao"
+EDITAIS_DISTINTOS = "as linhas em conflito sao editais distintos entre si"
+NUMERO_DISTINTO = "numero distinto no nome"
 
 
 def _link_da_linha(id_):
@@ -1342,8 +1356,8 @@ def _dobra_ascii(texto):
 
 # Linha -> (linhas plantadas, (nome novo, pci_id do item), esperado).
 # Esperado: (nome final da linha 1, ids que sobrevivem, chave final, log),
-# com log em None (nenhum), "fusao" (um `Fundido` por linha que some) ou
-# "colisao" (um `COLISAO DE NOME`).
+# com log em None (nenhum), "fusao" (um `Fundido` INFO por linha que some) ou
+# o motivo do unico `COLISAO DE NOME` WARNING.
 LINHAS_DA_TABELA = {
     "L00": (_linhas((1, ATUAL, None), (2, "ifsp - sp", None)),
             (ATUAL, None), (ATUAL, {1, 2}, None, None)),
@@ -1360,17 +1374,17 @@ LINHAS_DA_TABELA = {
     "L06": (_linhas((1, ATUAL, K1), (2, "IFSP", None)),
             ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
     "L07": (_linhas((1, ATUAL, K1), (2, "IFSP", K2)),
-            ("IFSP", None), (ATUAL, {1, 2}, K1, "colisao")),
+            ("IFSP", None), (ATUAL, {1, 2}, K1, OUTRO_EDITAL)),
     "L08": (_linhas((1, ATUAL, None), (2, "TJPR", None)),
-            ("TJPR", None), (ATUAL, {1, 2}, None, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2}, None, OUTRO_ORGAO)),
     "L09": (_linhas((1, ATUAL, K1), (2, "TJPR", K1)),
-            ("TJPR", K1), (ATUAL, {1, 2}, K1, "colisao")),
+            ("TJPR", K1), (ATUAL, {1, 2}, K1, OUTRO_ORGAO)),
     "L10": (_linhas((1, ATUAL, None), (2, "TJPR", K2)),
-            ("TJPR", None), (ATUAL, {1, 2}, None, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2}, None, OUTRO_ORGAO)),
     "L11": (_linhas((1, ATUAL, None), (2, "TJPR", None)),
-            ("TJPR", K1), (ATUAL, {1, 2}, K1, "colisao")),
+            ("TJPR", K1), (ATUAL, {1, 2}, K1, OUTRO_ORGAO)),
     "L12": (_linhas((1, ATUAL, K1), (2, "TJPR", K2)),
-            ("TJPR", None), (ATUAL, {1, 2}, K1, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2}, K1, OUTRO_ORGAO)),
     "L13": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", None)),
             ("IFSP", None), ("IFSP", {1}, None, "fusao")),
     "L14": (_linhas((1, ATUAL, K1), (2, "ifsp", K1), (3, "IFSP", K1)),
@@ -1378,31 +1392,35 @@ LINHAS_DA_TABELA = {
     "L15": (_linhas((1, ATUAL, None), (2, "ifsp", K1), (3, "IFSP", K1)),
             ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
     "L16": (_linhas((1, ATUAL, None), (2, "ifsp", K1), (3, "IFSP", K2)),
-            ("IFSP", None), (ATUAL, {1, 2, 3}, None, "colisao")),
+            ("IFSP", None), (ATUAL, {1, 2, 3}, None, EDITAIS_DISTINTOS)),
     "L17": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", None)),
             ("IFSP", K1), ("IFSP", {1}, K1, "fusao")),
     "L18": (_linhas((1, ATUAL, K1), (2, "ifsp", K2), (3, "IFSP", K3)),
-            ("IFSP", None), (ATUAL, {1, 2, 3}, K1, "colisao")),
+            ("IFSP", None), (ATUAL, {1, 2, 3}, K1, OUTRO_EDITAL)),
     "L19": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", K1)),
             ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
     "L20": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", K1), (4, "Ifsp", K2)),
-            ("IFSP", None), (ATUAL, {1, 2, 3, 4}, None, "colisao")),
+            ("IFSP", None), (ATUAL, {1, 2, 3, 4}, None, EDITAIS_DISTINTOS)),
     "L21": (_linhas((1, ATUAL, K1), (2, "ifsp", None), (3, "IFSP", K1)),
             ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
     "L22": (_linhas((1, ATUAL, K1), (2, "ifsp", None), (3, "IFSP", K1), (4, "Ifsp", K2)),
-            ("IFSP", None), (ATUAL, {1, 2, 3, 4}, K1, "colisao")),
+            ("IFSP", None), (ATUAL, {1, 2, 3, 4}, K1, OUTRO_EDITAL)),
     "L23": (_linhas((1, ATUAL, None), (2, "tjpr", None), (3, "TJPR", None)),
-            ("TJPR", None), (ATUAL, {1, 2, 3}, None, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2, 3}, None, OUTRO_ORGAO)),
     "L24": (_linhas((1, ATUAL, K1), (2, "tjpr", K1), (3, "TJPR", K1)),
-            ("TJPR", K1), (ATUAL, {1, 2, 3}, K1, "colisao")),
+            ("TJPR", K1), (ATUAL, {1, 2, 3}, K1, OUTRO_ORGAO)),
     "L25": (_linhas((1, ATUAL, None), (2, "tjpr", K2), (3, "TJPR", K2)),
-            ("TJPR", None), (ATUAL, {1, 2, 3}, None, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2, 3}, None, OUTRO_ORGAO)),
     "L26": (_linhas((1, ATUAL, None), (2, "tjpr", None), (3, "TJPR", None)),
-            ("TJPR", K1), (ATUAL, {1, 2, 3}, K1, "colisao")),
+            ("TJPR", K1), (ATUAL, {1, 2, 3}, K1, OUTRO_ORGAO)),
     "L27": (_linhas((1, ATUAL, K1), (2, "tjpr", K2), (3, "TJPR", K3)),
-            ("TJPR", None), (ATUAL, {1, 2, 3}, K1, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2, 3}, K1, OUTRO_ORGAO)),
     "L28": (_linhas((1, ATUAL, K1), (2, "tjpr", None), (3, "TJPR", K1), (4, "Tjpr", K2)),
-            ("TJPR", None), (ATUAL, {1, 2, 3, 4}, K1, "colisao")),
+            ("TJPR", None), (ATUAL, {1, 2, 3, 4}, K1, OUTRO_ORGAO)),
+    "L29": (_linhas((1, TRF_6, None), (2, TRF_2, None), (3, TRF_3, None)),
+            (TRF_2, None), (TRF_6, {1, 2, 3}, None, NUMERO_DISTINTO)),
+    "L30": (_linhas((1, TRF_6, None), (2, "UNESP", None)),
+            (TRF_2, None), (TRF_2, {1, 2}, None, None)),
 }
 
 
@@ -1459,16 +1477,29 @@ class TestTabelaDeNome:
             else:
                 assert depois is None, f"id={plantada['id']} deveria ter sido fundida"
 
-        mensagens = [r.getMessage() for r in caplog.records]
-        fusoes = [m for m in mensagens if m.startswith("Fundido id=")]
-        colisoes = [m for m in mensagens if "COLISAO DE NOME" in m]
+        fusoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                  if r.getMessage().startswith("Fundido id=")]
+        colisoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                    if "COLISAO DE NOME" in r.getMessage()]
+        nome_atual = linhas[0]["nome"]
+        conflitos = [c for c in linhas[1:] if _dobra_ascii(c["nome"]) == _dobra_ascii(nome_novo)]
         if log == "fusao":
-            assert len(fusoes) == len(linhas) - len(sobrevivem)
+            assert sorted(fusoes) == sorted(
+                ("INFO", f"Fundido id={c['id']} ({c['nome']!r}) em id=1; "
+                         "estado preservado: ativo.")
+                for c in linhas[1:] if c["id"] not in sobrevivem
+            )
             assert colisoes == []
-        elif log == "colisao":
+        elif log is not None:
             assert fusoes == []
             assert len(colisoes) == 1
-            assert nome_novo in colisoes[0] and ATUAL in colisoes[0]
+            nivel, mensagem = colisoes[0]
+            assert nivel == "WARNING"
+            assert f"Motivo: {log}." in mensagem
+            assert repr(nome_novo) in mensagem
+            assert f"mantendo {nome_atual!r} em id=1." in mensagem
+            for c in conflitos:
+                assert f"id={c['id']} ({c['nome']!r})" in mensagem
         else:
             assert fusoes == [] and colisoes == []
 
@@ -1535,6 +1566,36 @@ class TestTabelaDeNome:
         assert (limpa["id"], limpa["nome"], limpa["pci_id"]) == (1, ATUAL, "296538")
         assert (espaco["id"], espaco["nome"], espaco["pci_id"]) == (2, "IFSP", "296538 ")
         assert not any("Fundido" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.parametrize("casada, nome_do_item", [
+        (a, b) for a in IDS_TRF for b in IDS_TRF if a != b
+    ])
+    def test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf(
+        self, db, caplog, casada, nome_do_item
+    ):
+        """L29 com os tres nomes reais de producao: nenhuma linha some.
+
+        O item chega com o nome de um TRF e o link da linha de outro. O nome
+        e de outro tribunal, embora `mesma_entidade` diga que e o mesmo
+        orgao: a linha casada mantem o nome dela, e as tres continuam la.
+        """
+        _plantar_linhas(db, _linhas(*((i, nome, None) for nome, i in IDS_TRF.items())))
+        id_casada = IDS_TRF[casada]
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            id_ = db.atualizar_concurso(
+                nome_do_item, "novo", _link_da_linha(id_casada),
+                url_indice=URL_INDICE_GRAN,
+            )
+
+        assert id_ == id_casada
+        for nome, i in IDS_TRF.items():
+            linha = _ler_linha(db, i)
+            assert linha is not None, f"{nome} (id={i}) sumiu"
+            assert (linha["id"], linha["nome"], linha["pci_id"]) == (i, nome, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = _avisos_de_colisao(caplog, "COLISAO DE NOME", f"Motivo: {NUMERO_DISTINTO}.")
+        assert len(avisos) == 1
 
     def test_funde_todos_os_conflitos_nao_um_so(self, db, caplog):
         """O primeiro defeito: varias grafias disputando o nome, e a fusao levava uma.
