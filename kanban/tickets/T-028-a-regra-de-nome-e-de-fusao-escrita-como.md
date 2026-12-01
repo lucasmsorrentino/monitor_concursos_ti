@@ -3,7 +3,7 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: revisando
+status: aprovado
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
@@ -11,7 +11,7 @@ toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-id
 recursos: []
 afinidade:
 retornos: 3
-atualizado: 2026-12-01T19:54-03:00
+atualizado: 2026-12-01T20:03-03:00
 branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
 executor: codex
 executor_impl: opus
@@ -249,3 +249,4 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 - 2026-12-01 19:50 pronto → fazendo · implementador · opus G- high
 - 2026-12-01 19:54 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-4.md · 5 min · fora do toca: 1 arquivo(s)
 - 2026-12-01 19:54 entregue → revisando · revisor · codex G- high
+- 2026-12-01 20:03 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-028-revisor-4.md · 10 min
