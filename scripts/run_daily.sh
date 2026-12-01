@@ -24,10 +24,18 @@
 # sem novidade e um dia quebrado produzem o mesmo silencio.
 #
 # O aviso so marca o dia quando sai de verdade: curl -f (HTTP 4xx/5xx falha)
-# e "ok":true no corpo da resposta. Envio que falha loga o motivo e deixa o
-# dia aberto, para o proximo tick tentar de novo; token/chat ausentes seguem
-# sem avisar e sem queimar o dia. Para medir o envio contra servidor local,
-# MONITOR_TELEGRAM_API_BASE sobrepoe a URL base (padrao: a API de producao).
+# e o campo "ok" do objeto de resposta, lido por parser JSON de um python do
+# SISTEMA que primeiro prove que roda (o atalho python3 da Microsoft Store
+# existe no PATH e sai sem executar nada; e a venv nao serve, porque o
+# dead-man existe justamente para avisar quando a varredura, que roda na
+# venv, quebra). Nao confirmado = nao entregue (SPEC-003, R-103): sem
+# interpretador, com corpo ilegivel ou com "ok" diferente de true, o
+# marcador nao sai e o proximo tick tenta de novo. O log de falha leva
+# motivo curto (codigo de saida do curl e, quando houver, o status HTTP),
+# nunca corpo de resposta, URL nem stderr cru, que podem carregar segredo.
+# Token/chat ausentes seguem sem avisar e sem queimar o dia. Para medir o
+# envio contra servidor local, MONITOR_TELEGRAM_API_BASE sobrepoe a URL
+# base (padrao: a API de producao).
 
 set -u
 
