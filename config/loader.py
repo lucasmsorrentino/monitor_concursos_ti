@@ -4,10 +4,11 @@ Suporta dois formatos:
 1) Legado (single-area): usa URL_ALVO + TELEGRAM_CHAT_ID.
 2) Multi-area: usa MONITOR_TARGETS_JSON com lista de alvos.
 
-Os dois caminhos devolvem, em cada alvo, as oito chaves por area da
-SPEC-001 (secao 3.6) — a porta do MCP e a elegibilidade — com padrao
-seguro: valor invalido loga aviso e cai no padrao, nunca no modo
-agressivo, e lista vazia explicita e respeitada.
+Os dois caminhos devolvem, em cada alvo, as dez chaves por area da
+SPEC-001 (secao 3.6) — a porta do MCP, a elegibilidade, o freio de
+renotificacao e a saude das fontes — com padrao seguro: valor invalido
+loga aviso e cai no padrao, nunca no modo agressivo, e lista
+vazia explicita e respeitada.
 """
 
 from __future__ import annotations
@@ -183,8 +184,29 @@ def _normalize_cargos_total_inflado(valor, area: str, logger: logging.Logger) ->
     return 10
 
 
+def _normalize_inteiro_positivo(
+    valor, area: str, chave: str, padrao: int, logger: logging.Logger
+) -> int:
+    """Converte em int >= 1, aceitando numero ou texto.
+
+    Booleano, fracionario, zero, negativo e lixo logam warning e caem no
+    padrao (fail-open): config quebrada nunca segura card do freio nem
+    derruba a varredura.
+    """
+    if valor is _AUSENTE:
+        return padrao
+    try:
+        numero = float(str(valor).strip())
+        if numero.is_integer() and numero >= 1:
+            return int(numero)
+    except (TypeError, ValueError):
+        pass
+    logger.warning(f"{chave} invalido para {area}: {valor!r}. Usando {padrao}.")
+    return padrao
+
+
 def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
-    """Monta as oito chaves por area (SPEC-001, secao 3.6) dos valores crus.
+    """Monta as dez chaves por area (SPEC-001, secao 3.6) dos valores crus.
 
     `bruto` aceita tanto o objeto do MONITOR_TARGETS_JSON quanto variaveis
     de ambiente do modo legado embrulhadas em _env_opcional, porque a
@@ -228,6 +250,20 @@ def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
             "resumo_filtrados",
             {"nunca", "semanal"},
             "nunca",
+            logger,
+        ),
+        "limite_cards_por_concurso_dia": _normalize_inteiro_positivo(
+            bruto.get("limite_cards_por_concurso_dia", _AUSENTE),
+            area,
+            "limite_cards_por_concurso_dia",
+            3,
+            logger,
+        ),
+        "dias_fonte_parada": _normalize_inteiro_positivo(
+            bruto.get("dias_fonte_parada", _AUSENTE),
+            area,
+            "dias_fonte_parada",
+            21,
             logger,
         ),
     }

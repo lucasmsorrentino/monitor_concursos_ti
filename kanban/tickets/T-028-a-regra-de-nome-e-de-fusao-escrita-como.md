@@ -6,7 +6,7 @@ nivel: G-
 status: backlog
 repo: principal
 spec: [SPEC-003, R-100]
-depende_de: [T-020, T-026]
+depende_de: [T-020, T-026, T-033]
 toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-identidade-do-concurso.md, CLAUDE.md]
 recursos: []
 afinidade:
@@ -118,3 +118,5 @@ a sequencia de guardas foi o que falhou quatro vezes.
 **O historico esta no repo.** `kanban/relatorios/T-020-revisor-1.md` a `T-020-revisor-4.md` e
 `T-020-implementador-1.md` a `T-020-implementador-5.md`. Leia os quatro pareceres antes de escrever a tabela:
 eles sao os quatro casos reais que ela tem de cobrir.
+
+**Decisão do arquiteto (2026-11-30 11:39):** Ordem de arquivo, nao de codigo: o T-033 entra antes porque os dois tocam o CLAUDE.md. O T-033 e P- de documentacao e sai rapido; voce nao precisa de nada do comportamento dele. Se por algum motivo o T-033 nao integrar, a alternativa e tirar o CLAUDE.md do toca de um dos dois.

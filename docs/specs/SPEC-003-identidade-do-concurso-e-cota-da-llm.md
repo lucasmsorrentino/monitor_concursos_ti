@@ -219,14 +219,18 @@ custa exatamente uma varredura, nao um dia.
 
 - **R-95** Um mesmo `id` que notificaria mais de N vezes no mesmo dia para de notificar, e sai um alerta
   unico dizendo qual concurso travou o freio. `N` e configuravel, com padrao conservador.
-  **Divida declarada, com prazo de uma onda, escrita em 27/11/2026:** o freio entra com o padrao `3` e com o
-  valor **nao** ajustavel em producao, porque o `_config_por_area` do `config/loader.py` monta um conjunto
-  fixo de chaves por area e descarta em silencio qualquer outra, inclusive esta. Medido na implementacao do
-  freio, rodando o `load_monitor_targets` com a chave no JSON e conferindo que ela nao chega ao alvo. O bot le
-  a config e cai no padrao quando a chave falta, e isso esta provado por teste; e a entrega da chave na porta
-  que falta, e ela tem ticket proprio, que tambem conserta o `dias_fonte_parada`, com o mesmo defeito e no
-  mesmo arquivo. Enquanto esse ticket nao integrar, o freio funciona inteiro com `3`: ele conta, corta e
-  avisa. O que nao existe e o ajuste do numero sem toque em codigo.
+  **Divida declarada em 27/11/2026, paga em 30/11/2026.** O freio entrou com o padrao `3` e com o valor
+  **nao** ajustavel em producao, porque o `_config_por_area` do `config/loader.py` montava um conjunto fixo de
+  oito chaves por area e descartava em silencio qualquer outra, inclusive esta. O conjunto por area passou de
+  oito para dez chaves, e o `N` do R-95 e configuravel de verdade, por area, pelo
+  `MONITOR_TARGETS_JSON`. Chave ausente cai no padrao, valor invalido cai no padrao com aviso no log, igual
+  aos quatro normalizadores irmaos do arquivo. Nao fica como texto: a cadeia inteira foi medida em 30/11/2026,
+  do JSON ate o valor que o bot usa, numa area com as duas chaves escritas e noutra sem elas, no mesmo
+  carregamento. Com `limite_cards_por_concurso_dia: 7` e `dias_fonte_parada: 9` na primeira area, o
+  `_limite_de_cards_do_dia` devolve `7` e o `self.dias_fonte_parada` fica `9`; na segunda area, sem as chaves,
+  os dois caem em `3` e `21`, que sao os padroes. Isso cumpre a licao do item 7 da secao 4, que nasceu desta
+  mesma divida: medir a cadeia inteira antes de afirmar que algo e configuravel, em vez de ler a chave num
+  lado e acreditar no outro.
 - **R-96** O freio e por dia e por `id`, nao por area: ele existe para a classe inteira de defeito, nao so
   para a causa de 25/11.
 - **R-104** O que a redacao do R-95, do R-96 e do R-102 nao dizia, decidido na implementacao de 27/11/2026,
