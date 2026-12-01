@@ -89,6 +89,7 @@ entao trocar de id invalida os botoes de mensagens ja enviadas.
 """
 import logging
 import os
+import re
 import sqlite3
 from dataclasses import dataclass
 
@@ -160,24 +161,59 @@ def _relacao_de_chaves(chave_efetiva: str | None, chave_conflito: str | None) ->
     return _IGUAIS if chave_conflito == chave_efetiva else _DIFERENTES
 
 
+# Eixo 3: o orgao do nome novo contra o do nome atual. `mesma_entidade` so
+# olha tokens de letras, entao "Concurso TRF 2" e "Concurso TRF 6" saem o
+# mesmo orgao; quando os DOIS nomes trazem numero isolado de 1 a 3 digitos e
+# os numeros discordam, o caso e duvidoso e nao funde (a guarda fica aqui, e
+# nao em `mesma_entidade`, que tambem decide o casamento de identidade).
+_MESMO_ORGAO, _NUMERO_NO_NOME, _OUTRO_ORGAO_NO_NOME = (
+    "mesmo_orgao", "numero_distinto", "outro_orgao",
+)
+
+# Sem letra nem digito colado dos dois lados: "TRF 2" e "01/2026" contam,
+# "TRF2", "2a" e o ano "2026" nao.
+_NUMERO_ISOLADO = re.compile(r"(?<!\w)[0-9]{1,3}(?!\w)")
+
+
+def _numeros_isolados(nome: str) -> frozenset[int]:
+    """Os numeros isolados de 1 a 3 digitos do nome, pelo valor ("02" e 2)."""
+    return frozenset(int(n) for n in _NUMERO_ISOLADO.findall(nome))
+
+
+def _relacao_de_orgao(nome_novo: str, nome_atual: str) -> str:
+    if not mesma_entidade(nome_novo, nome_atual):
+        return _OUTRO_ORGAO_NO_NOME
+    numeros_novo = _numeros_isolados(nome_novo)
+    numeros_atual = _numeros_isolados(nome_atual)
+    if numeros_novo and numeros_atual and numeros_novo != numeros_atual:
+        return _NUMERO_NO_NOME
+    return _MESMO_ORGAO
+
+
 _OUTRO_ORGAO = "outro orgao"
 _OUTRO_EDITAL = "outro edital do mesmo orgao"
 _EDITAIS_DISTINTOS = "as linhas em conflito sao editais distintos entre si"
+_NUMERO_DISTINTO = "numero distinto no nome"
 
-# Eixo 2 x eixo 3 (mesmo orgao?) -> veredito de UMA linha em conflito: None
-# funde; um texto e o motivo de manter o nome atual. Sem caso padrao: um par
-# que nao esteja aqui e um estado que a tabela nao previu, e levanta.
+# Eixo 2 x eixo 3 -> veredito de UMA linha em conflito: None funde; um texto
+# e o motivo de manter o nome atual. Sem caso padrao: um par que nao esteja
+# aqui e um estado que a tabela nao previu, e levanta.
 _VEREDITO_DO_CONFLITO = {
-    (_NULAS, True): None,
-    (_IGUAIS, True): None,
-    (_SO_CONFLITO, True): None,
-    (_SO_ITEM, True): None,
-    (_DIFERENTES, True): _OUTRO_EDITAL,
-    (_NULAS, False): _OUTRO_ORGAO,
-    (_IGUAIS, False): _OUTRO_ORGAO,
-    (_SO_CONFLITO, False): _OUTRO_ORGAO,
-    (_SO_ITEM, False): _OUTRO_ORGAO,
-    (_DIFERENTES, False): _OUTRO_ORGAO,
+    (_NULAS, _MESMO_ORGAO): None,
+    (_IGUAIS, _MESMO_ORGAO): None,
+    (_SO_CONFLITO, _MESMO_ORGAO): None,
+    (_SO_ITEM, _MESMO_ORGAO): None,
+    (_DIFERENTES, _MESMO_ORGAO): _OUTRO_EDITAL,
+    (_NULAS, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_IGUAIS, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_SO_CONFLITO, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_SO_ITEM, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_DIFERENTES, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_NULAS, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_IGUAIS, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_SO_CONFLITO, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_SO_ITEM, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_DIFERENTES, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
 }
 
 
@@ -769,10 +805,10 @@ class DatabaseManager:
             return _DecisaoDeNome(nome_novo)
 
         chave_efetiva = _pci_id_ou_none(pci_id_item) or _pci_id_ou_none(casada["pci_id"])
-        mesmo_orgao = mesma_entidade(nome_novo, nome_atual)
+        orgao = _relacao_de_orgao(nome_novo, nome_atual)
         motivos = [
             _VEREDITO_DO_CONFLITO[
-                (_relacao_de_chaves(chave_efetiva, _pci_id_ou_none(c["pci_id"])), mesmo_orgao)
+                (_relacao_de_chaves(chave_efetiva, _pci_id_ou_none(c["pci_id"])), orgao)
             ]
             for c in conflitos
         ]
