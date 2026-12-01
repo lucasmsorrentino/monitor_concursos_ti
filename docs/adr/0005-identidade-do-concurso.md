@@ -92,9 +92,14 @@ por esse orgao passava a achar a linha errada. A causa comum e que a regra nunca
 3. O orgao do nome novo contra o do nome atual: **mesmo orgao** / **numero distinto** / **outro orgao**.
    **Outro orgao** e `mesma_entidade(nome novo, nome atual)` falso. Quando ela e verdadeira, o valor e
    **numero distinto** se os **dois** nomes trazem numero isolado de 1 a 3 digitos e os conjuntos desses
-   numeros diferem, e **mesmo orgao** em qualquer outro caso. Numero isolado e a sequencia de 1 a 3 digitos
-   sem letra nem digito colado dos dois lados (`TRF 2`, `01/2026` contam; `TRF2`, `2a` e o ano `2026` nao),
-   comparada pelo valor (`02` e `2` sao o mesmo numero). Nome com numero contra nome sem numero e
+   numeros diferem, e **mesmo orgao** em qualquer outro caso. Numero isolado se define pela **mesma
+   normalizacao** que a decisao de entidade usa: e cada palavra de `normalizar_nome(nome).split()` feita so
+   de digitos, com 1 a 3 digitos, comparada pelo valor (`02` e `2` sao o mesmo numero). A normalizacao troca
+   todo caractere que nao seja letra ou digito por espaco, entao `TRF 2`, `TRF_2`, `TRF-2`, `TRF.2`,
+   `TRF/2` e `01/2026` trazem numero, e `TRF2`, `2a` (e `2ª`) e o ano `2026` nao. Assim a guarda e a
+   heuristica de entidade nunca discordam sobre quais sao as palavras do nome, e nenhum separador fica de
+   fora (um regex proprio sobre o nome cru tratava `_` como letra, e `TRF_2` contra `TRF_6` fundia).
+   Nome com numero contra nome sem numero e
    **mesmo orgao**: a regra estreita foi medida em producao em 01/12/2026, cobre todos os pares de risco
    observados e nao veta nenhuma das fusoes legitimas medidas.
 4. Quantas linhas estao em conflito: **uma** / **mais de uma**.
@@ -128,14 +133,15 @@ log, `Fundido` e uma linha INFO por linha fundida (`Fundido id=<C> (<nome>) em i
 <estado>.`), e `COLISAO DE NOME` e uma linha WARNING so, com o nome novo, os ids e nomes em conflito, o nome
 mantido, o id de M e o motivo (`outro orgao`, `outro edital do mesmo orgao` ou `as linhas em conflito sao
 editais distintos entre si` ou `numero distinto no nome`). `Fundido` so sai depois do commit da escrita:
-escrita revertida nao anuncia fusao nenhuma.
+escrita revertida nao anuncia fusao nenhuma, nem quando quem falha e o proprio `commit()`, depois de o
+`UPDATE` final ter passado (`test_commit_que_falha_nao_anuncia_a_fusao`).
 
 | Linha | Eixo 1 | Eixo 4 | Eixo 2 (conjunto) | Eixo 3 | Nome final | Funde | Chave final | Log | Teste |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | L00 | (pre-condicao) | - | - | - | atual | nada | k | nenhum | `test_linha_da_tabela_de_nome[L00]` |
 | L01 | nao | - | - | mesmo orgao | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L01]` |
 | L02 | nao | - | - | outro orgao | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L02]` |
-| L03 | sim | uma | nulas | mesmo orgao | novo | C | nula | `Fundido` | `test_linha_da_tabela_de_nome[L03]` |
+| L03 | sim | uma | nulas | mesmo orgao | novo | C | nula | `Fundido` | `test_linha_da_tabela_de_nome[L03]`, `test_numero_em_um_nome_so_continua_fundindo` |
 | L04 | sim | uma | iguais | mesmo orgao | novo | C | k | `Fundido` | `test_linha_da_tabela_de_nome[L04]` |
 | L05 | sim | uma | so C | mesmo orgao | novo | C | a de C (herdada) | `Fundido` | `test_linha_da_tabela_de_nome[L05]` |
 | L06 | sim | uma | so k | mesmo orgao | novo | C | k | `Fundido` | `test_linha_da_tabela_de_nome[L06]` |
@@ -161,7 +167,7 @@ escrita revertida nao anuncia fusao nenhuma.
 | L26 | sim | mais de uma | {so k} | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L26]` |
 | L27 | sim | mais de uma | {diferentes} | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L27]` |
 | L28 | sim | mais de uma | qualquer conjunto misto | outro orgao | atual | nada | k | `COLISAO DE NOME` (outro orgao) | `test_linha_da_tabela_de_nome[L28]` |
-| L29 | sim | uma ou mais de uma | qualquer conjunto | numero distinto | atual | nada | k | `COLISAO DE NOME` (numero distinto no nome) | `test_linha_da_tabela_de_nome[L29]`, `test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf` |
+| L29 | sim | uma ou mais de uma | qualquer conjunto | numero distinto | atual | nada | k | `COLISAO DE NOME` (numero distinto no nome) | `test_linha_da_tabela_de_nome[L29]`, `test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf`, `test_numero_em_qualquer_separador_veta_a_fusao`, `test_numero_distinto_veta_a_fusao_com_chave_so_no_item` |
 | L30 | nao | - | - | numero distinto | novo | nada | k | nenhum | `test_linha_da_tabela_de_nome[L30]` |
 
 Por que cada decisao:
@@ -182,8 +188,10 @@ Por que cada decisao:
   o nome que tem, e a linha do outro orgao fica intacta. Vale com qualquer chave, iguais inclusive: a regra
   de fusao exige o mesmo orgao. E a classe do quarto defeito: o cenario exato do parecer que o achou e a
   linha L12, e `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` continua sendo a prova dele.
-- **L29.** `mesma_entidade` diz que "Concurso TRF 2" e "Concurso TRF 6" sao o mesmo orgao: ela so olha
-  tokens de letras, e o numero, que e o que distingue um tribunal do outro, nao entra. Medido em producao em
+- **L29.** `mesma_entidade` diz que "Concurso TRF 2" e "Concurso TRF 6" sao o mesmo orgao: `tokens_nome`
+  descarta toda palavra de menos de dois caracteres, entao o numero de um digito, que e o que distingue um
+  tribunal do outro, nao entra nos tokens, e os dois nomes ficam com o mesmo conjunto discriminante
+  (`{trf}`). Medido em producao em
   01/12/2026: tres linhas da area TI, "Concurso TRF 3 (MS/SP)", "Concurso TRF 2" e "Concurso TRF 6", todas
   sem chave, formam um grupo que a fusao apagaria. Quando os dois nomes trazem numero e os numeros
   discordam, o caso e duvidoso, e caso duvidoso nao apaga linha: nada funde, M fica com o nome atual e o
