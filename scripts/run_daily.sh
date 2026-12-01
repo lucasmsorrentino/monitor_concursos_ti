@@ -22,6 +22,20 @@
 # unica hora em que ela pode avisar. Sem isso, o bot ficou morto de 16/07 a
 # 08/08 (venv quebrada, exit=127 todo dia) sem ninguem perceber, porque um dia
 # sem novidade e um dia quebrado produzem o mesmo silencio.
+#
+# O aviso so marca o dia quando sai de verdade: curl -f (HTTP 4xx/5xx falha)
+# e o campo "ok" do objeto de resposta, lido por parser JSON de um python do
+# SISTEMA que primeiro prove que roda (o atalho python3 da Microsoft Store
+# existe no PATH e sai sem executar nada; e a venv nao serve, porque o
+# dead-man existe justamente para avisar quando a varredura, que roda na
+# venv, quebra). Nao confirmado = nao entregue (SPEC-003, R-103): sem
+# interpretador, com corpo ilegivel ou com "ok" diferente de true, o
+# marcador nao sai e o proximo tick tenta de novo. O log de falha leva
+# motivo curto (codigo de saida do curl e, quando houver, o status HTTP),
+# nunca corpo de resposta, URL nem stderr cru, que podem carregar segredo.
+# Token/chat ausentes seguem sem avisar e sem queimar o dia. Para medir o
+# envio contra servidor local, MONITOR_TELEGRAM_API_BASE sobrepoe a URL
+# base (padrao: a API de producao).
 
 set -u
 
@@ -78,6 +92,38 @@ fi
 
 # --- dead-man's-switch -------------------------------------------------------
 # Le TELEGRAM_TOKEN/chat do arquivo de segredos (fora do repo) so pra alertar.
+
+# Confirma a entrega lendo o campo "ok" do objeto de resposta com o parser
+# JSON da biblioteca padrao de um python do SISTEMA (nunca da venv: o
+# dead-man existe para avisar quando a varredura quebra, e a varredura roda
+# na venv). A existencia do interpretador nao basta: no Windows o atalho
+# python3 da Microsoft Store aparece no PATH, imprime "Python nao foi
+# encontrado" e sai SEM executar nada, entao cada candidato PROVA que roda,
+# com um import minimo de json. Saidas: 0 = objeto de topo com "ok" booleano
+# true; 1 = corpo parsado, sem "ok" true; 2 = corpo ilegivel como JSON;
+# 3 = nenhum interpretador pode rodar. Nao confirmado = nao entregue
+# (SPEC-003, R-103): qualquer saida diferente de 0 deixa o dia aberto.
+entrega_confirmada() {
+    local corpo="$1" py
+    for py in python3 python; do
+        command -v "$py" >/dev/null 2>&1 || continue
+        "$py" -c 'import json,sys' >/dev/null 2>&1 || continue
+        "$py" - "$corpo" >/dev/null 2>&1 <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8", errors="replace") as f:
+        resposta = json.load(f)
+except Exception:
+    sys.exit(2)
+if isinstance(resposta, dict) and resposta.get("ok") is True:
+    sys.exit(0)
+sys.exit(1)
+PY
+        return $?
+    done
+    return 3
+}
+
 alerta_atraso() {
     local dias="$1"
     local env_file="$MONITOR_ENV_FILE"
@@ -86,16 +132,53 @@ alerta_atraso() {
     local token chat
     token="$(grep -m1 '^TELEGRAM_TOKEN=' "$env_file" | cut -d= -f2- | tr -d '"'"'"' \r')"
     # Primeiro chat_id que aparecer no JSON de alvos serve: o aviso e operacional.
-    chat="$(grep -m1 -oE '"chat_ids"\s*:\s*\[\s*"[0-9]+"' "$env_file" | grep -oE '[0-9]+$')"
+    # O padrao pega tudo entre o [ e o ] de "chat_ids" (aspas ou nao, espacos
+    # depois do dois-pontos, um ou varios ids) e o head -n1 fica com o primeiro;
+    # num JSON de uma linha com varios alvos, o grep -o emite uma linha por
+    # "chat_ids", e um chat multilinha seria rejeitado pela API.
+    chat="$(grep -m1 -oE '"chat_ids"\s*:\s*\[[^]]*' "$env_file" | grep -oE '[0-9]+' | head -n1)"
     [[ -z "$chat" ]] && chat="$(grep -m1 '^TELEGRAM_CHAT_ID=' "$env_file" | cut -d= -f2- | tr -d '"'"'"' \r')"
     [[ -z "$token" || -z "$chat" ]] && return 0
 
     # "sem varredura completa", e nao "sem rodar": o caso comum e o bot rodar
     # de hora em hora e falhar (ex.: login da LLM caido), nao a maquina desligada.
-    curl -s -m 20 -o /dev/null \
+    # URL base sobrevel so para medir o envio contra servidor local; o padrao
+    # e a API de producao, igual a de hoje.
+    local base="${MONITOR_TELEGRAM_API_BASE:-https://api.telegram.org}"
+    local corpo_arq status rc=0 entrega=0
+    corpo_arq="$(mktemp "${TMPDIR:-/tmp}/dead_man_resp.XXXXXX")"
+    # Nem o stderr do curl nem o corpo da resposta vao pro log: os dois podem
+    # carregar segredo (host/porta no stderr, token/chat no corpo). O motivo
+    # no log e montado aqui, curto: codigo de saida do curl e, quando houver,
+    # o status HTTP.
+    status="$(curl -fsS -m 20 \
         --data-urlencode "text=⏰ O monitor de concursos está há ${dias} dia(s) sem uma varredura completa (último sucesso: ${2}). Ele segue tentando de hora em hora; a causa aparece nos alertas da própria varredura." \
         -d "chat_id=${chat}" \
-        "https://api.telegram.org/bot${token}/sendMessage" || true
+        -o "$corpo_arq" -w '%{http_code}' \
+        "${base}/bot${token}/sendMessage" 2>/dev/null)" || rc=$?
+    # SPEC-003, R-103: alerta que nao foi entregue nao conta como entregue.
+    # O -f faz HTTP 4xx/5xx falhar (sem ele, 4xx sai com codigo 0) e o campo
+    # "ok" do objeto de resposta, lido por parser JSON, e a palavra da API de
+    # que a mensagem existe. So com os dois o dia e marcado; qualquer duvida
+    # loga o motivo e deixa o dia aberto para o proximo tick tentar de novo.
+    if [[ "$rc" -eq 0 ]]; then
+        entrega_confirmada "$corpo_arq" || entrega=$?
+        rm -f "$corpo_arq"
+        if [[ "$entrega" -eq 0 ]]; then
+            echo "$HOJE" > "$DEAD_MAN_MARK"
+            return 0
+        fi
+        case "$entrega" in
+            1) motivo='a API respondeu sem "ok" booleano verdadeiro' ;;
+            2) motivo="a resposta nao pode ser confirmada (corpo ilegivel)" ;;
+            *) motivo="a resposta nao pode ser confirmada (nenhum interpretador json roda)" ;;
+        esac
+        echo "[dead-man] aviso NAO saiu: $motivo; marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
+        return 1
+    fi
+    rm -f "$corpo_arq"
+    echo "[dead-man] aviso NAO saiu: envio falhou (curl exit=$rc, http_status=${status:-000}); marcador nao gravado, o proximo tick tenta de novo." >> "$LOG_FILE"
+    return 1
 }
 
 if [[ -f "$MARKER" ]]; then
@@ -105,8 +188,10 @@ if [[ -f "$MARKER" ]]; then
         if (( DIAS > MONITOR_MAX_DIAS_SEM_RODAR )) \
             && [[ "$(cat "$DEAD_MAN_MARK" 2>/dev/null)" != "$HOJE" ]]; then
             echo "[dead-man] ultima varredura ok em $ULTIMO ($DIAS dias atras); alertando." >> "$LOG_FILE"
+            # alerta_atraso grava o marcador so quando o aviso sai de verdade;
+            # envio que falha deixa o dia aberto para o proximo tick tentar de
+            # novo, e token/chat ausentes saem em silencio sem queimar o dia.
             alerta_atraso "$DIAS" "$ULTIMO"
-            echo "$HOJE" > "$DEAD_MAN_MARK"
         fi
     fi
 fi
