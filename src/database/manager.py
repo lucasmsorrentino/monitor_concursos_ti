@@ -638,8 +638,11 @@ class DatabaseManager:
             if existente:
                 id_ = existente["id"]
                 decisao = self._decidir_nome(cursor, existente, nome, pci_id)
+                estado_preservado = None
                 if decisao.fundir:
-                    self._fundir_na_casada(cursor, existente, decisao.fundir)
+                    estado_preservado = self._fundir_na_casada(
+                        cursor, existente, decisao.fundir
+                    )
                 # Nome final e chave final no MESMO UPDATE: com a chave antes
                 # do nome (ou o contrario), o estado intermediario pode bater
                 # no indice de unicidade.
@@ -676,6 +679,13 @@ class DatabaseManager:
                      salario_teto, elegibilidade, motivo_filtro, id_),
                 )
                 self.conn.commit()
+                # So depois do commit: uma escrita revertida nao pode deixar no
+                # log o anuncio de uma fusao que nao aconteceu.
+                for linha in decisao.fundir:
+                    self.logger.info(
+                        f"Fundido id={linha['id']} ({linha['nome']!r}) em id={id_}; "
+                        f"estado preservado: {estado_preservado}."
+                    )
                 return id_
 
             cursor.execute(
@@ -786,11 +796,13 @@ class DatabaseManager:
 
     def _fundir_na_casada(
         self, cursor: sqlite3.Cursor, casada: dict, fundidas: tuple[dict, ...]
-    ) -> None:
+    ) -> str:
         """Apaga as linhas fundidas e leva para a casada o que elas preservam.
 
         Roda na transacao da escrita, antes do UPDATE que grava nome e chave
-        finais. O `pci_id` nao e escrito aqui: ele vai junto com o nome.
+        finais. O `pci_id` nao e escrito aqui: ele vai junto com o nome. Nao
+        loga: quem anuncia a fusao e a escrita, depois do commit. Devolve o
+        `estado_usuario` preservado, para esse anuncio.
         Preserva (ADR-0005): o `estado_usuario` de maior prioridade entre todas
         as linhas, a fase mais avancada, e prazo, link e fonte da casada ou,
         quando ela nao tem, da primeira fundida que tem, em ordem de id.
@@ -826,11 +838,7 @@ class DatabaseManager:
             (estado, fase, completar("data_fim_inscricao"), completar("link"),
              completar("fonte"), casada["id"]),
         )
-        for linha in fundidas:
-            self.logger.info(
-                f"Fundido id={linha['id']} ({linha['nome']!r}) em id={casada['id']}; "
-                f"estado preservado: {estado}."
-            )
+        return estado
 
     def atualizar_estado_usuario(self, id_: int, estado: str) -> bool:
         """Marca o concurso com um dos tres estados validos.
