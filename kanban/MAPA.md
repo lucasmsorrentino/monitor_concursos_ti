@@ -1,11 +1,11 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-12-01 13:35. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-01 14:42. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 34 tickets: 7 backlog, 27 integrado
-- Caminho crítico restante (peso 13): T-021 → T-024 → T-031 → T-033 → T-028 → T-027 → T-029
+- 34 tickets: 6 backlog, 28 integrado
+- Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
 - Ondas: 9; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
 
@@ -31,8 +31,8 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-016 | P- | glm-flash | principal | integrado | A porta do MCP e o filtro no retrato do diagnostico |
 | T-017 | M- | glm | principal | integrado | Conferir que a rechave de fonte nao perdeu concurso |
 | T-018 | P- | glm-flash | principal | integrado | ADR do fuso: banco em UTC, log em hora local |
-| T-020 | G- | opus (high) | principal | integrado | Identidade do concurso: o pci_id que discorda vence o nome |
-| T-021 ★ | M- | glm | principal | integrado | Cota da LLM com hora de reset nao e falha generica |
+| T-020 ★ | G- | opus (high) | principal | integrado | Identidade do concurso: o pci_id que discorda vence o nome |
+| T-021 | M- | glm | principal | integrado | Cota da LLM com hora de reset nao e falha generica |
 | T-025 | P- | glm-flash | principal | integrado | Secao 8 do DIAGNOSTICO.md defasada desde a porta do MCP |
 
 ### Onda 1 — depois de T-004, T-006, T-020, T-021 (4 em paralelo)
@@ -49,7 +49,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-010 | G- | opus (high) | principal | integrado | Filtro ativo na matriz de decisao e resumo semanal |
-| T-024 ★ | M- | glm | principal | integrado | Freio de renotificacao por concurso e por dia |
+| T-024 | M- | glm | principal | integrado | Freio de renotificacao por concurso e por dia |
 
 ### Onda 3 — depois de T-010, T-015, T-024 (4 em paralelo)
 
@@ -57,7 +57,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 |---|---|---|---|---|---|
 | T-011 | P+ | glm-flash (high) | principal | integrado | Docs: README, CLAUDE.md e roteiro de deploy |
 | T-019 | M- | glm | principal | backlog | O concurso filtrado pelo MCP que o Gran acha depois |
-| T-031 ★ | P+ | glm-flash (high) | principal | integrado | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
+| T-031 | P+ | glm-flash (high) | principal | integrado | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
 | T-032 | P+ | glm-flash (high) | principal | integrado | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
 
 ### Onda 4 — depois de T-011, T-019, T-032 (3 em paralelo)
@@ -72,7 +72,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-033 ★ | P- | glm-flash | principal | backlog | Os documentos que envelheceram sozinhos: a chave que o loader ja repassa e a contagem de testes escrita a mao |
+| T-033 | P- | glm-flash | principal | integrado | Os documentos que envelheceram sozinhos: a chave que o loader ja repassa e a contagem de testes escrita a mao |
 
 ### Onda 6 — depois de T-020, T-026, T-033 (1 em paralelo)
 
@@ -198,7 +198,7 @@ graph LR
   T034 --> T033
   T032 --> T034
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032,T034 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032,T033,T034 integrado
   classDef critico stroke-width:3px
-  class T021,T024,T031,T033,T028,T027,T029 critico
+  class T020,T028,T027,T029 critico
 ```
