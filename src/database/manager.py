@@ -66,14 +66,18 @@ toda parte (busca, escrita, indice) e e gravado como NULL.
 
 Na troca de nome, a regra e a tabela de decisao da ADR-0005 (SPEC-003,
 R-100), executada por `_decidir_nome` sobre o dicionario de casos
-`_VEREDITO_DO_CONFLITO`: as linhas da area que ja tem o nome novo (sem
-diferenca de caixa) se fundem na linha casada quando sao o mesmo orgao e as
-chaves nao discordam, e so entao o nome novo vence; em qualquer outro caso
-nada se funde, a linha mantem o nome atual e o conflito e logado como
-`COLISAO DE NOME`. Invariante: o nome novo nunca fica ao lado de um conflito
+`_VEREDITO_DO_CONFLITO`. Quando nenhuma outra linha da area tem o nome novo
+(sem diferenca de caixa), ele vence e nada se funde. Quando ha linhas com
+ele, elas se fundem na linha casada so se sao o mesmo orgao (pela
+`mesma_entidade`, com o veto do numero: dois nomes com numeros isolados
+diferentes, como "TRF 2" e "TRF 6", nao fundem) e as chaves nao discordam
+nem da chave efetiva do item nem entre si; so entao o nome novo vence. Em
+qualquer outro caso nada se funde, a linha mantem o nome atual e o conflito
+e logado como `COLISAO DE NOME`, com o motivo. Invariante: o nome novo nunca fica ao lado de um conflito
 que nao foi fundido. A fusao (`_fundir_na_casada`) preserva a estrela pela
-prioridade, a fase mais avancada e o que falta a linha casada, e o nome e a
-chave finais entram no mesmo UPDATE. Nenhum outro caminho apaga linha.
+prioridade, a fase mais avancada e o que falta a linha casada, o nome e a
+chave finais entram no mesmo UPDATE, e o `Fundido` so vai para o log depois
+do commit. Nenhum outro caminho apaga linha.
 Escrita que, mesmo assim, bate na unicidade (uma linha gravada
 por outro escritor entre a busca e a escrita) e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
