@@ -4,7 +4,7 @@
 ![SQLite Schema v6](https://img.shields.io/badge/SQLite-Schema%20v6-003B57?logo=sqlite&logoColor=white)
 ![LangChain + Multi-LLM](https://img.shields.io/badge/LLM-Ollama%20%7C%20LiteLLM%20%7C%20Claude%20CLI-10A37F)
 ![Telegram Bot API](https://img.shields.io/badge/Telegram-Interactive%20Bot-26A5E4?logo=telegram&logoColor=white)
-![Tests](https://img.shields.io/badge/pytest-539%20passed-2EA44F?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/pytest-passing-2EA44F?logo=pytest&logoColor=white)
 
 > **Nota:** a versão em inglês deste README foi removida em 24/11/2026. Manter duas línguas coerentes
 > custava mais do que valia (a inglesa já estava defasada) e este texto em português passa a ser a
@@ -254,7 +254,7 @@ monitor_concursos_ti/
 │       ├── memoria_json.py           # Persistência atômica de caches JSON em data/
 │       ├── text.py                   # mesma_entidade(), extrair_uf(), status_fingerprint() e normalização
 │       └── logger.py                 # RotatingFileHandler + FormatterSemSegredos (token nunca no log)
-└── tests/                            # Suíte com 539 testes (100% offline; nenhuma rede, nenhuma LLM)
+└── tests/                            # Suíte de testes (100% offline; nenhuma rede, nenhuma LLM)
 ```
 
 ---
@@ -333,14 +333,14 @@ python main.py
 # Teste real da credencial de LLM com o cabeamento de produção:
 python main.py --testar-llm
 
-# Suíte completa (539 testes, sem rede e sem LLM):
+# Suíte completa (sem rede e sem LLM):
 pip install -r requirements-dev.txt
 pytest
 ```
 
 ---
 
-## 🧪 Suíte de Testes (539 testes em 20 arquivos)
+## 🧪 Suíte de Testes
 
 | Arquivo de Teste | Escopo Coberto |
 |---|---|
@@ -359,7 +359,7 @@ pytest
 | `test_telegram_notifier.py` | Roteamento multi-chat, botões inline (`⭐`/`❌`), resiliência HTTP e modo `dry_run` |
 | `test_telegram_callbacks.py` | Polling de `getUpdates`, transição de `estado_usuario` no banco e persistência de offset |
 | `test_claude_cli_backend.py` | Invocação via `stdin`, timeouts, parsing de aliases (`haiku`/`sonnet`/`opus`) |
-| `test_config_loader.py` | Parsing de `MONITOR_TARGETS_JSON`, as oito chaves novas por área, fallback legado e erro de configuração conservador |
+| `test_config_loader.py` | Parsing de `MONITOR_TARGETS_JSON`, as dez chaves novas por área, fallback legado e erro de configuração conservador |
 | `test_diagnostico_producao.py` | Execução do script de diagnóstico por subprocess sobre uma árvore de arquivos falsa |
 | `test_run_daily.py` | Execução do `run_daily.sh` por subprocess sobre uma árvore falsa: gate de espera do catch-up horário e dead-man's-switch (API do Telegram dublada por servidor HTTP local) |
 | `test_logger.py` | O token do Telegram nunca chega ao log (`FormatterSemSegredos`) |

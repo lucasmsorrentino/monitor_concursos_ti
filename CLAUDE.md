@@ -36,7 +36,7 @@ Ollama is only required if `LLM_MODEL` is a plain name like `llama3.1`. See "LLM
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                                    # full suite (539 tests)
+pytest                                    # full suite
 pytest tests/test_concurso_bot.py -v      # one file
 pytest -k "TestExecutarFlow"              # by name pattern
 pytest --cov=src --cov=config             # with coverage
@@ -138,7 +138,7 @@ Config is via a dotenv file. **It does NOT live in the repo folder** — the rep
 - `filtro_salarial` — `desligado` (default) or `ativo`. Turns the area's eligibility filter on. An invalid value falls back to `desligado` — config failure must land on the most conservative mode, never the most aggressive one. Areas with the filter off behave exactly as before.
 - `corte_fora_sul` — the ceiling floor demanded outside the South (TI: `10000`). `0` disables nothing by itself: it is only read when `filtro_salarial` is `ativo`.
 - `resumo_filtrados` — `nunca` (default) or `semanal`: the weekly filtered-list message.
-- `limite_cards_por_concurso_dia` — máximo de cards de concurso por id de linha do banco e por dia antes de o freio de renotificação reter o card e avisar (padrão `3`, `LIMITE_CARDS_POR_CONCURSO_DIA` em `src/core/bot.py`). Inteiro ≥ 1, como número ou como texto. Qualquer outra coisa (0, negativo, fração, booleano, lixo) cai no padrão, com erro no log. **Lido pelo bot na configuração do alvo, mas o `config/loader.py` ainda não repassa esta chave** — `_config_por_area` devolve um conjunto fixo de oito chaves e descarta `dias_fonte_parada` do mesmo jeito — então em produção vale sempre o padrão `3` até o loader repassá-la.
+- `limite_cards_por_concurso_dia` — máximo de cards de concurso por id de linha do banco e por dia antes de o freio de renotificação reter o card e avisar (padrão `3`, `LIMITE_CARDS_POR_CONCURSO_DIA` em `src/core/bot.py`). Inteiro ≥ 1, como número ou como texto. Chave ausente cai no padrão sem log nenhum, nas duas camadas. Valor inválido (0, negativo, fração, booleano, lixo) escrito no `MONITOR_TARGETS_JSON` loga **aviso** no normalizador do `config/loader.py`, que entrega o padrão ao bot como valor válido, sem logar nada. O `_limite_de_cards_do_dia` do bot (`src/core/bot.py`) revalida como segunda linha de defesa e loga **erro** só para valor inválido que chegue sem passar pelo loader. O loader repassa esta chave e `dias_fonte_parada` até o alvo por área (dez chaves por área), com padrão `3` e `21` quando ausentes do `MONITOR_TARGETS_JSON`.
 - `pci_slugs` — cargo slugs for the reserve cargo door. Empty/absent disables that door for the area. Live values as of 2026-08-08: TI 8 slugs (60 órgãos), EDUCACAO 5 (220), SOCIOLOGIA_ARTES 4 (56). **TI runs with this key removed/empty since the MCP wave** (ADR-0001).
 - `pci_nacional` — `true` turns on the `/concursos/nacional/` reserve door. **Default off.** Turning it on costs one LLM call per new item on that page (~4–15 items today), once.
 - `dias_fonte_parada` — days of identical content before a source is reported frozen (default 21, see `src/utils/saude_fontes.py`).
