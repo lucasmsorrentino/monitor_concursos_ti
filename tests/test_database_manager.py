@@ -737,14 +737,19 @@ class TestIdentidadePeloPciId:
         assert registro["pci_id"] == IFSP_TECNICO_PCI
 
     def test_item_sem_pci_id_mantem_a_ordem_de_hoje(self, db):
-        """R-82: Gran e portas de HTML casam por link, nome e entidade como antes."""
-        id_ = _gravar_substituto(db)
+        """R-82: Gran e portas de HTML casam por link, nome e entidade como antes.
+
+        O nome gravado e ASCII de proposito: o COLLATE NOCASE do SQLite so
+        dobra ASCII, e um nome acentuado em maiusculas nao casaria pelo passo
+        do nome, so pelo da entidade.
+        """
+        id_ = _gravar_substituto(db, nome="IFSP - SP")
 
         por_link = db.buscar_registro(
             "Concurso IFSP", link=IFSP_SUBSTITUTO_LINK, url_indice=URL_INDICE_PCI
         )
-        por_nome = db.buscar_registro(IFSP_NOME.upper())
-        por_entidade = db.buscar_registro(IFSP_NOME_SEM_UF)
+        por_nome = db.buscar_registro("ifsp - sp")
+        por_entidade = db.buscar_registro("IFSP")
 
         assert por_link["id"] == por_nome["id"] == por_entidade["id"] == id_
 
@@ -1408,7 +1413,6 @@ class TestMigracaoDaUnicidade:
 # idx_editais_pci ("296538" > "296044"). So o desempate explicito acerta o id 1.
 
 LINK_IFSP_GRAN = "https://blog.grancursosonline.com.br/concurso-ifsp/"
-URL_INDICE_GRAN = "https://blog.grancursosonline.com.br/concursos-ti/"
 
 
 def _criar_banco_v6_com_duas_grafias(db_path):
