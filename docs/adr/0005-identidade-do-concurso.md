@@ -107,6 +107,10 @@ As linhas L13 a L28 enumeram todos os conjuntos possiveis.
   uma chave (senao M precisaria de duas). Em qualquer outro caso nenhuma linha funde, M fica com o nome
   atual e o conflito vai para o log. Nao ha fusao parcial.
 
+No codigo (`src/database/manager.py`), a primeira frase e o dicionario `_VEREDITO_DO_CONFLITO`, um caso
+por par dos eixos 2 e 3, sem caso padrao; a segunda e `_decidir_nome`, que nao escreve nada e devolve o
+nome final, as linhas a fundir e a chave herdada; a fusao e `_fundir_na_casada`.
+
 #### A tabela
 
 Pre-condicao **L00**: nome novo vazio, ou igual ao atual byte a byte. Nao ha troca de nome e nada a decidir.

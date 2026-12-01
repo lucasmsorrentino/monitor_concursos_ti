@@ -64,11 +64,17 @@ e outro edital, ainda que do mesmo orgao e com o mesmo nome. Item sem
 `pci_id` segue a ordem acima sem restricao. `pci_id` vazio conta como nulo em
 toda parte (busca, escrita, indice) e e gravado como NULL.
 
-Na troca de nome, o nome novo so vence quando nenhuma outra linha da area o
-ocupa (sem diferenca de caixa); havendo conflito, a linha mantem o nome atual
-e o conflito e logado como `COLISAO DE NOME`. Nenhum caminho funde ou apaga
-linha (SPEC-003, R-99): a regra de fusao espera a tabela de decisao do R-100
-na ADR-0005. Escrita que, mesmo assim, bate na unicidade (uma linha gravada
+Na troca de nome, a regra e a tabela de decisao da ADR-0005 (SPEC-003,
+R-100), executada por `_decidir_nome` sobre o dicionario de casos
+`_VEREDITO_DO_CONFLITO`: as linhas da area que ja tem o nome novo (sem
+diferenca de caixa) se fundem na linha casada quando sao o mesmo orgao e as
+chaves nao discordam, e so entao o nome novo vence; em qualquer outro caso
+nada se funde, a linha mantem o nome atual e o conflito e logado como
+`COLISAO DE NOME`. Invariante: o nome novo nunca fica ao lado de um conflito
+que nao foi fundido. A fusao (`_fundir_na_casada`) preserva a estrela pela
+prioridade, a fase mais avancada e o que falta a linha casada, e o nome e a
+chave finais entram no mesmo UPDATE. Nenhum outro caminho apaga linha.
+Escrita que, mesmo assim, bate na unicidade (uma linha gravada
 por outro escritor entre a busca e a escrita) e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
 que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
@@ -352,9 +358,9 @@ class DatabaseManager:
         # COALESCE: em SQLite NULL nao colide com NULL numa chave unica. Sem ele
         # duas linhas do Gran com o mesmo nome passariam, e nascia uma
         # duplicata nova. O indice e o que barra essa duplicata; o
-        # _resolver_nome_sem_colisao nao funde nem apaga linha: ele so evita
-        # dar a uma linha um nome que outra ja ocupa, e as duas linhas ficam
-        # como estao. `COALESCE(pci_id, '')` e o criterio de nulidade de
+        # _decidir_nome so da a uma linha um nome que outra ja ocupa quando
+        # funde a outra nela (tabela da ADR-0005), e o UPDATE que grava esse
+        # nome vem depois do DELETE. `COALESCE(pci_id, '')` e o criterio de nulidade de
         # `_PCI_ID_SQL` visto pelo indice: so NULL e '' sao ausencia de chave
         # (sem TRIM: "296538 " e outra chave, como e na busca).
         cursor.execute(
@@ -598,6 +604,11 @@ class DatabaseManager:
         A identidade sai de :meth:`buscar_registro`, entao busca e escrita usam
         exatamente a mesma regra. Preservar o `id` e obrigatorio: ele viaja no
         callback_data dos botoes do Telegram de mensagens ja enviadas.
+
+        O nome da linha casada segue a tabela de decisao da ADR-0005
+        (:meth:`_decidir_nome`). Quando ela manda fundir, as linhas que
+        disputam o nome novo somem na mesma transacao e a linha casada, que
+        sempre sobrevive, fica com a estrela, a fase e o que lhe faltava delas.
 
         Os campos do v6 (`uf` a `salario_teto`, `elegibilidade`, `motivo_filtro`)
         sao opcionais: quem nao conhece o valor passa `None` e nao apaga o que
