@@ -348,6 +348,25 @@ def test_dead_man_tenta_de_novo_no_mesmo_dia_depois_de_falhar(tmp_path):
         assert not (raiz / MARCA_DEAD_MAN).exists()
 
 
+def test_dead_man_avisa_uma_vez_por_dia_depois_de_entregue(tmp_path):
+    """Aviso entregue fecha o dia: o tick seguinte, no mesmo dia, nao reenvia.
+
+    E o freio que faz o destinatario receber um aviso por dia, e nao um por
+    hora, enquanto o monitor esta parado. Par de
+    test_dead_man_tenta_de_novo_no_mesmo_dia_depois_de_falhar: aquele prova
+    que o envio recusado deixa o dia aberto, este que o confirmado o fecha.
+    """
+    raiz = _arvore_em_atraso(tmp_path, LINHA_DO_TOKEN, LINHA_DO_CHAT_FALLBACK)
+    _varredura_quebrada(raiz)
+    with _ApiTelegram(200, b'{"ok":true}') as api:
+        _rodar_dead_man(raiz, api)
+        assert len(api.posts) == 1
+        assert _marcado_hoje(raiz)
+        # O marcador de hoje segura o segundo tick: a API nao recebe nada.
+        _rodar_dead_man(raiz, api)
+        assert len(api.posts) == 1
+
+
 def test_dead_man_nao_grava_corpo_de_resposta_no_log(tmp_path):
     """O log do caminho de falha leva so o motivo curto, nunca o corpo da resposta.
 
