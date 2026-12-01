@@ -1472,14 +1472,15 @@ class TestAlertaDeColisaoDeIdentidade:
     ):
         """Guarda: so a colisao de identidade alerta. Conflito de nome e resolvido.
 
-        Duas grafias legadas do mesmo orgao ja estao no banco, e o bloco do Gran
-        chega com o nome de uma pelo link da outra. A linha casada fica com o
-        nome que tinha, a escrita acontece e nada ficou sem gravar.
+        Dois editais do mesmo orgao (chaves que discordam) ja estao no banco, e
+        o bloco do Gran chega com o nome de um pelo link do outro. A linha
+        casada fica com o nome que tinha, a escrita acontece e nada ficou sem
+        gravar.
         """
         caminho_banco, _ = self._montar(mock_deps, base_config, mocker, tmp_path, [])
         _plantar_linhas(caminho_banco, [
-            (1, "TI", "IFSP - SP", "antes", "https://example.com/ifsp-sp", None),
-            (2, "TI", "IFSP", "antes", "https://example.com/ifsp", None),
+            (1, "TI", "IFSP - SP", "antes", "https://example.com/ifsp-sp", "296538"),
+            (2, "TI", "IFSP", "antes", "https://example.com/ifsp", "296044"),
         ])
         mock_deps["ai"].extrair_dados.return_value = {
             "ignorar": False,
