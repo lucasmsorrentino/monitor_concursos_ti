@@ -70,14 +70,16 @@ R-100), executada por `_decidir_nome` sobre o dicionario de casos
 (sem diferenca de caixa), ele vence e nada se funde. Quando ha linhas com
 ele, elas se fundem na linha casada so se sao o mesmo orgao (pela
 `mesma_entidade`, com o veto do numero: dois nomes com numeros isolados
-diferentes, como "TRF 2" e "TRF 6", nao fundem) e as chaves nao discordam
+diferentes, como "TRF 2" e "TRF_6", nao fundem; o numero isolado sai da
+mesma normalizacao da entidade, `normalizar_nome`) e as chaves nao discordam
 nem da chave efetiva do item nem entre si; so entao o nome novo vence. Em
 qualquer outro caso nada se funde, a linha mantem o nome atual e o conflito
 e logado como `COLISAO DE NOME`, com o motivo. Invariante: o nome novo nunca fica ao lado de um conflito
 que nao foi fundido. A fusao (`_fundir_na_casada`) preserva a estrela pela
 prioridade, a fase mais avancada e o que falta a linha casada, o nome e a
 chave finais entram no mesmo UPDATE, e o `Fundido` so vai para o log depois
-do commit. Nenhum outro caminho apaga linha.
+do commit, inclusive quando quem falha e o proprio commit. Nenhum outro
+caminho apaga linha.
 Escrita que, mesmo assim, bate na unicidade (uma linha gravada
 por outro escritor entre a busca e a escrita) e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
