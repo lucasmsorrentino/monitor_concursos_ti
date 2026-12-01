@@ -340,7 +340,7 @@ pytest
 
 ---
 
-## 🧪 Suíte de Testes (539 testes em 19 arquivos)
+## 🧪 Suíte de Testes (539 testes em 20 arquivos)
 
 | Arquivo de Teste | Escopo Coberto |
 |---|---|
@@ -361,5 +361,6 @@ pytest
 | `test_claude_cli_backend.py` | Invocação via `stdin`, timeouts, parsing de aliases (`haiku`/`sonnet`/`opus`) |
 | `test_config_loader.py` | Parsing de `MONITOR_TARGETS_JSON`, as oito chaves novas por área, fallback legado e erro de configuração conservador |
 | `test_diagnostico_producao.py` | Execução do script de diagnóstico por subprocess sobre uma árvore de arquivos falsa |
+| `test_run_daily.py` | Execução do `run_daily.sh` por subprocess sobre uma árvore falsa: gate de espera do catch-up horário e dead-man's-switch (API do Telegram dublada por servidor HTTP local) |
 | `test_logger.py` | O token do Telegram nunca chega ao log (`FormatterSemSegredos`) |
 | `test_text_utils.py` | Normalização sem acentos, `extrair_uf`, `status_fingerprint` e heurística `mesma_entidade` |

@@ -1,15 +1,21 @@
-"""Testes do gate de espera do catch-up horario no scripts/run_daily.sh.
+"""Testes do scripts/run_daily.sh: o gate de espera do catch-up horario e o dead-man's-switch.
 
 Costura: a execucao do proprio script por subprocess, com REPO_DIR apontando
 para uma arvore falsa em tmp_path (no molde de tests/test_diagnostico_producao.py,
-que ja testa script de shell neste repo). Pega a decisao de rodar ou nao, o
-codigo de saida e o que o tick escreve no log. Nao pega o main.py, que e
-dublado por um executavel falso dentro da arvore; nem o flock de verdade,
-que o Git Bash do Windows nao tem (o duble so faz o comando existir).
+que ja testa script de shell neste repo). Pega a decisao de rodar ou nao, a
+decisao de gravar ou nao o marcador do aviso, o codigo de saida e o que o tick
+escreve no log. Nao pega o main.py, que e dublado por um executavel falso
+dentro da arvore; nem o flock de verdade, que o Git Bash do Windows nao tem
+(o duble so faz o comando existir); nem o texto do aviso.
 
-O oracle sao instantes literais escritos a mao pelo teste, relativos a um
-agora fixado na hora da montada da arvore — nunca algo recalculado do jeito
-que o script calcula.
+No dead-man, a API do Telegram e dublada por um servidor HTTP local em
+127.0.0.1, alcancado pela variavel MONITOR_TELEGRAM_API_BASE que o script ja
+le: nenhum teste sai da maquina. Token e chat sao ficticios, montados pelo
+teste, e o arquivo de segredos nasce dentro da arvore falsa.
+
+O oracle sao instantes e numeros literais escritos a mao pelo teste, relativos
+a um agora fixado na hora da montada da arvore — nunca algo recalculado do
+jeito que o script calcula.
 """
 
 import os
