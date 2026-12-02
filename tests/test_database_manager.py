@@ -2345,6 +2345,25 @@ class TestIdentidadeEEscritaNaMesmaTransacao:
             assert (tecnico["id"], tecnico["data_fim_inscricao"]) == (3, IFSP_TECNICO_PRAZO)
             assert _ler_linha(a, 1) is None
 
+    def test_erro_que_nao_e_do_banco_nao_deixa_o_banco_trancado(self, db_path):
+        """Um defeito no meio da escrita nao pode sair daqui com o cadeado na mao.
+
+        A transacao protegida pede o cadeado antes da busca. O que falhar
+        depois disso e nao for erro do banco (aqui, um nome em bytes, que a
+        heuristica de entidade nao digere) escapa ao `except sqlite3.Error`;
+        sem rollback, o cadeado fica com esta conexao ate a proxima escrita
+        dela, e todo outro escritor espera os 10 s e falha. Depois do erro, o
+        outro escritor grava na hora.
+        """
+        with _dois_escritores(db_path) as (a, b):
+            a.atualizar_concurso(IFSP_NOME, "previsto", fonte="gran")
+            with pytest.raises(Exception) as erro:
+                a.atualizar_concurso(b"IFSP - SP", "novo", pci_id=IFSP_TECNICO_PCI)
+            assert not isinstance(erro.value, sqlite3.Error), "o erro deixou de ser fora do banco"
+
+            assert _gravar_tecnico(b, link="") == 1
+            assert b.buscar_registro("", pci_id=IFSP_TECNICO_PCI)["id"] == 1
+
     def test_rechave_revalida_a_linha_antes_de_gravar(self, db_path):
         """Guarda: a linha ganha pci_id entre a busca do chamador e a escrita.
 
