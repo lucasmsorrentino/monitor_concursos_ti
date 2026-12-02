@@ -2426,3 +2426,66 @@ class TestIdentidadeEEscritaNaMesmaTransacao:
         assert (substituto["id"], substituto["pci_id"], substituto["status"]) == (
             1, IFSP_SUBSTITUTO_PCI, "previsto",
         )
+
+
+@contextlib.contextmanager
+def _banco_segurado_por_outro_escritor(db_path, gerenciador):
+    """Outra conexao com transacao de escrita aberta ate o fim do bloco.
+
+    A espera do gerenciador encurta para o teste nao contar os 10 s padrao: o
+    bloqueio e certo (o cadeado esta tomado), so o tempo de desistir muda.
+    """
+    gerenciador.conn.execute("PRAGMA busy_timeout = 100")
+    outro = sqlite3.connect(db_path, isolation_level=None)
+    outro.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    finally:
+        outro.execute("ROLLBACK")
+        outro.close()
+
+
+class TestBancoBloqueado:
+    """R-98: a falha de bloqueio do banco tem nome proprio no log; nunca e silencio."""
+
+    def test_falha_de_bloqueio_entra_no_log(self, db, db_path, caplog):
+        """Outro escritor segura o banco alem da espera: erro nomeado, nao silencio.
+
+        E o preco da transacao protegida: quem chega enquanto outro escritor
+        grava espera e, se o outro nao solta, falha. Silencio aqui esconderia
+        concurso que nao entrou. O log nomeia a causa e a linha. A lista do
+        alerta de colisao fica de fora, porque bloqueio nao e duplicidade
+        (ADR-0005). Solto o banco, a mesma escrita passa: a falha nao deixou a
+        transacao pendurada.
+        """
+        with _banco_segurado_por_outro_escritor(db_path, db):
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                id_ = db.atualizar_concurso(IFSP_NOME, "previsto", pci_id=IFSP_TECNICO_PCI)
+
+            assert id_ == 0
+            erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+            assert len(erros) == 1
+            assert erros[0].startswith("BANCO BLOQUEADO na area TI: ")
+            assert f"nome={IFSP_NOME!r} pci_id={IFSP_TECNICO_PCI!r}" in erros[0]
+            assert "database is locked" in erros[0]
+            assert db.colisoes_de_identidade == []
+
+        assert db.atualizar_concurso(IFSP_NOME, "previsto", pci_id=IFSP_TECNICO_PCI) == 1
+
+    def test_falha_de_bloqueio_ao_marcar_o_estado_entra_no_log(self, db, db_path, caplog):
+        """O outro caminho de escrita do manager segue a mesma regra."""
+        id_ = db.atualizar_concurso(IFSP_NOME, "previsto", fonte="gran")
+
+        with _banco_segurado_por_outro_escritor(db_path, db):
+            with caplog.at_level("ERROR", logger="DatabaseManager"):
+                gravou = db.atualizar_estado_usuario(id_, "seguindo")
+
+            assert gravou is False
+            erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+            assert len(erros) == 1
+            assert erros[0].startswith(
+                f"BANCO BLOQUEADO ao marcar id={id_} como 'seguindo'"
+            )
+            assert "database is locked" in erros[0]
+
+        assert db.atualizar_estado_usuario(id_, "seguindo") is True
