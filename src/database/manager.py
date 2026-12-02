@@ -166,12 +166,14 @@ def _relacao_de_chaves(chave_efetiva: str | None, chave_conflito: str | None) ->
     return _IGUAIS if chave_conflito == chave_efetiva else _DIFERENTES
 
 
-# Eixo 3: o orgao do nome novo contra o do nome atual. `tokens_nome` descarta
-# toda palavra de menos de dois caracteres, entao o numero de um digito some e
-# "Concurso TRF 2" e "Concurso TRF 6" saem o mesmo orgao em `mesma_entidade`;
-# quando os DOIS nomes trazem numero isolado de 1 a 3 digitos e os numeros
-# discordam, o caso e duvidoso e nao funde (a guarda fica aqui, e nao em
-# `mesma_entidade`, que tambem decide o casamento de identidade).
+# Eixo 3: o orgao do nome novo contra o do nome atual. O veto do numero vem
+# PRIMEIRO, e nao depende da heuristica: quando os DOIS nomes trazem numero
+# isolado de 1 a 3 digitos e os numeros discordam, o caso e duvidoso e nao
+# funde, seja qual for o resto do nome. E guarda de nao apagar linha. Com a
+# regra do numero no nome (ADR-0005), `mesma_entidade` tambem separa "Concurso
+# TRF 2" de "Concurso TRF 6"; consultada primeiro, ela devolvia «outro orgao»
+# antes de o veto ser alcancado, e o motivo do log mudava. O veto fica aqui, e
+# nao em `mesma_entidade`, que tambem decide o casamento de identidade.
 _MESMO_ORGAO, _NUMERO_NO_NOME, _OUTRO_ORGAO_NO_NOME = (
     "mesmo_orgao", "numero_distinto", "outro_orgao",
 )
@@ -191,12 +193,12 @@ def _numeros_isolados(nome: str) -> frozenset[int]:
 
 
 def _relacao_de_orgao(nome_novo: str, nome_atual: str) -> str:
-    if not mesma_entidade(nome_novo, nome_atual):
-        return _OUTRO_ORGAO_NO_NOME
     numeros_novo = _numeros_isolados(nome_novo)
     numeros_atual = _numeros_isolados(nome_atual)
     if numeros_novo and numeros_atual and numeros_novo != numeros_atual:
         return _NUMERO_NO_NOME
+    if not mesma_entidade(nome_novo, nome_atual):
+        return _OUTRO_ORGAO_NO_NOME
     return _MESMO_ORGAO
 
 
