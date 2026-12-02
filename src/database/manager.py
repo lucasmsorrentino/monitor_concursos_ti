@@ -103,7 +103,7 @@ e esse caso. A janela que produzia a colisao de identidade (linha gravada
 por outro escritor entre a busca e a escrita) fechou com ela; o log e a
 lista ficam como guarda.
 A transacao e sempre deste metodo. Se a conexao ja esta em transacao que
-ele nao abriu, ele recusa: loga `TRANSACAO AJA ABERTA`, com area, nome,
+ele nao abriu, ele recusa: loga `TRANSACAO JA ABERTA`, com area, nome,
 `pci_id` e link, devolve 0 e nao grava nada; a transacao do chamador segue
 dele, com o trabalho pendente intacto. E que a API do `sqlite3` nao
 distingue a transacao deferred que ja pegou o cadeado de escrita da que nao
@@ -736,7 +736,7 @@ class DatabaseManager:
                 Bloqueio do banco (outro escritor segurando o cadeado alem da
                 espera) sai no log como `BANCO BLOQUEADO` e fica fora da lista
                 e do alerta: nao e duplicidade. Conexao ja em transacao que
-                este metodo nao abriu sai no log como `TRANSACAO AJA ABERTA`,
+                este metodo nao abriu sai no log como `TRANSACAO JA ABERTA`,
                 devolve 0 sem gravar nada e sem desfazer a transacao do
                 chamador, e fica fora da lista e do alerta, pelo mesmo motivo.
                 Em todo erro da escrita a transacao que este metodo abriu e
@@ -755,7 +755,7 @@ class DatabaseManager:
         # trabalho pendente da transacao e de quem a abriu.
         if self.conn.in_transaction:
             self.logger.error(
-                f"TRANSACAO AJA ABERTA na area {self.area}: nome={nome!r} "
+                f"TRANSACAO JA ABERTA na area {self.area}: nome={nome!r} "
                 f"pci_id={pci_id!r} link={link!r}. A conexao esta em transacao "
                 f"que este metodo nao abriu, e ele nao sabe se ela pediu o "
                 f"cadeado de escrita. O concurso NAO foi gravado nesta rodada."
