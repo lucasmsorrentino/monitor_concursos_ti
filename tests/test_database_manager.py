@@ -1,7 +1,9 @@
 """Testes para src/database/manager.py — persistencia SQLite com PK (area, nome)."""
+import contextlib
 import itertools
 import logging
 import sqlite3
+import threading
 
 import pytest
 
@@ -2188,3 +2190,220 @@ class TestDesempateDasBuscas:
         registro = db.buscar_registro("", pci_id=IFSP_TECNICO_PCI)
 
         assert (registro["id"], registro["status"]) == (1, "mais antiga")
+
+
+# ---------------------------------------------------------------------------
+# Identidade e escrita na mesma transacao protegida (SPEC-003, R-98)
+# ---------------------------------------------------------------------------
+#
+# Dois escritores no mesmo arquivo. A janela: a busca de A le a linha e, antes
+# do UPDATE de A, outra conexao escreve nela. Sem protecao, o UPDATE de A grava
+# pelo id que ja escolheu e pisa na chave que o outro acabou de gravar.
+#
+# A sincronizacao entre as duas conexoes e por estado, nao por relogio: nenhum
+# sleep e nenhum timeout de corrida. O gatilho da entrada de B e a primeira
+# escrita de A, vista pelo trace do SQLite, que dispara antes de o comando
+# executar (depois da busca, antes de gravar). Dali A so continua quando B ja
+# terminou ou ja pediu o cadeado do banco (BEGIN IMMEDIATE ou EXCLUSIVE, que o
+# trace ve antes de bloquear). Sem protecao, B termina dentro da janela: e o
+# cenario do revisor, na ordem exata. Com ela, B para no cadeado e so busca
+# depois do commit de A. Os dois fins sao estados, e a ordem fecha nos dois.
+
+_ESPERA_MAXIMA = 30.0  # teto de seguranca; nenhum teste depende de ele estourar
+
+_COMANDOS_DE_ESCRITA = {"UPDATE", "INSERT", "DELETE", "REPLACE"}
+_COMANDOS_QUE_PEDEM_O_CADEADO = {("BEGIN", "IMMEDIATE"), ("BEGIN", "EXCLUSIVE")}
+
+
+def _inicio_do_comando(sql):
+    """O verbo e, no BEGIN, o modo: as duas primeiras palavras, em caixa alta."""
+    return tuple(sql.lstrip().upper().split(None, 2)[:2])
+
+
+@contextlib.contextmanager
+def _dois_escritores(db_path):
+    """Duas conexoes ao mesmo arquivo: o segundo escritor do R-98."""
+    a = DatabaseManager(area="TI", db_path=db_path)
+    b = DatabaseManager(area="TI", db_path=db_path)
+    try:
+        yield a, b
+    finally:
+        b.fechar_conexao()
+        a.fechar_conexao()
+
+
+def _escrever_com_b_na_janela_de_a(a, b, escrita_a, escrita_b):
+    """Roda `escrita_a` com `escrita_b` entrando na janela entre a busca e a
+    primeira escrita de A. Devolve (id de A, id de B), ou relanca o erro de B.
+    """
+    visto = {"disparou": False, "b_entrou": False, "id_b": None, "erro_b": None}
+    b_entrou = threading.Event()  # B terminou, ou pediu o cadeado do banco
+
+    def escrever_b():
+        try:
+            visto["id_b"] = escrita_b()
+        except BaseException as e:  # o fio do teste relanca
+            visto["erro_b"] = e
+        finally:
+            b_entrou.set()
+
+    fio_b = threading.Thread(target=escrever_b, daemon=True, name="escritor-b")
+
+    def ao_executar_b(sql):
+        if _inicio_do_comando(sql) in _COMANDOS_QUE_PEDEM_O_CADEADO:
+            b_entrou.set()
+
+    def ao_executar_a(sql):
+        inicio = _inicio_do_comando(sql)
+        # Primeira escrita de A: a busca ja leu o banco e nada foi gravado.
+        if not visto["disparou"] and inicio[:1] and inicio[0] in _COMANDOS_DE_ESCRITA:
+            visto["disparou"] = True
+            fio_b.start()
+            visto["b_entrou"] = b_entrou.wait(_ESPERA_MAXIMA)
+
+    a.conn.set_trace_callback(ao_executar_a)
+    b.conn.set_trace_callback(ao_executar_b)
+    try:
+        id_a = escrita_a()
+    finally:
+        a.conn.set_trace_callback(None)
+        if fio_b.is_alive():
+            fio_b.join(_ESPERA_MAXIMA)
+        b.conn.set_trace_callback(None)
+    assert visto["disparou"], "A gravou sem disparar a entrada de B"
+    assert not fio_b.is_alive(), "B nao terminou"
+    assert visto["b_entrou"], "B nem terminou nem pediu o cadeado do banco"
+    if visto["erro_b"] is not None:
+        raise visto["erro_b"]
+    return id_a, visto["id_b"]
+
+
+class TestIdentidadeEEscritaNaMesmaTransacao:
+    """R-98: a decisao de identidade e a escrita que dela decorre, numa
+    transacao so, protegida contra outro escritor."""
+
+    def test_duas_escritas_intercaladas_nao_trocam_a_chave(self, db_path):
+        """O cenario do revisor: linha legada sem chave, dois editais do orgao.
+
+        A busca de A acha a linha pelo nome: sem chave, casa e rechaveia. Antes
+        do UPDATE de A, B entra com o outro edital do mesmo orgao, e a busca
+        dele acha a mesma linha pelo mesmo motivo. Sem protecao, B grava a
+        chave dele na linha, o UPDATE de A pisa em cima, os dois devolvem o
+        mesmo id e um edital some da busca. Com a transacao protegida, B so
+        busca depois do commit de A: a linha legada fica com o edital de A, que
+        buscou primeiro, e o de B entra como linha nova, com o prazo dele.
+        """
+        with _dois_escritores(db_path) as (a, b):
+            id_legado = a.atualizar_concurso(
+                IFSP_NOME, "previsto", LINK_IFSP_GRAN, url_indice=URL_INDICE_GRAN, fonte="gran",
+            )
+
+            id_a, id_b = _escrever_com_b_na_janela_de_a(
+                a, b,
+                escrita_a=lambda: _gravar_substituto(a, link=""),
+                escrita_b=lambda: _gravar_tecnico(b, link=""),
+            )
+
+            assert (id_legado, id_a, id_b) == (1, 1, 2)
+            substituto = a.buscar_registro(IFSP_NOME, pci_id=IFSP_SUBSTITUTO_PCI)
+            tecnico = a.buscar_registro(IFSP_NOME, pci_id=IFSP_TECNICO_PCI)
+            assert (substituto["id"], substituto["data_fim_inscricao"]) == (
+                1, IFSP_SUBSTITUTO_PRAZO,
+            )
+            assert (tecnico["id"], tecnico["data_fim_inscricao"]) == (2, IFSP_TECNICO_PRAZO)
+            assert a.contar_por_fonte("pci_mcp") == 2
+
+    def test_fusao_na_janela_nao_apaga_o_edital_que_o_outro_escritor_acabou_de_gravar(
+        self, db_path,
+    ):
+        """A fusao ja decidiu apagar uma linha; na janela, o outro grava nela.
+
+        A achou a linha 2 pela chave, e o nome novo dela e o da linha 1, legada,
+        sem chave e do mesmo orgao: funde as duas e apaga a 1 (L06 da tabela de
+        nome). B entra na janela com o outro edital do orgao: pela busca dele,
+        casa com a linha 1, que ainda nao tem chave, e grava nela. Sem
+        protecao, o DELETE de A apaga em seguida a linha em que B acabou de
+        gravar, e B recebe um id que nao existe mais. Com a transacao
+        protegida, B so busca depois do commit: a linha 1 ja foi fundida, a 2
+        tem a chave de A, e o edital de B entra como linha nova.
+        """
+        with _dois_escritores(db_path) as (a, b):
+            _plantar_linhas(a, _linhas(
+                (1, IFSP_NOME, None), (2, IFSP_NOME_SEM_UF, IFSP_SUBSTITUTO_PCI),
+            ))
+
+            id_a, id_b = _escrever_com_b_na_janela_de_a(
+                a, b,
+                escrita_a=lambda: _gravar_substituto(a, nome=IFSP_NOME),
+                escrita_b=lambda: _gravar_tecnico(b, link=""),
+            )
+
+            assert (id_a, id_b) == (2, 3)
+            substituto = a.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI)
+            tecnico = a.buscar_registro("", pci_id=IFSP_TECNICO_PCI)
+            assert (substituto["id"], substituto["nome"]) == (2, IFSP_NOME)
+            assert (tecnico["id"], tecnico["data_fim_inscricao"]) == (3, IFSP_TECNICO_PRAZO)
+            assert _ler_linha(a, 1) is None
+
+    def test_rechave_revalida_a_linha_antes_de_gravar(self, db_path):
+        """Guarda: a linha ganha pci_id entre a busca do chamador e a escrita.
+
+        O bot busca, decide, e so entao salva; a busca dele acontece fora da
+        transacao da escrita. Entre uma e outra, o outro escritor rechaveia a
+        linha. `atualizar_concurso` nao confia em busca feita fora dela: refaz
+        a resolucao dentro da transacao protegida, acha a linha com outra
+        chave, que e outro edital (R-80), e o item entra como linha nova em
+        vez de pisar na chave. Nasce verde: guarda a janela que sobra, a do
+        chamador; nao prova conserto.
+        """
+        with _dois_escritores(db_path) as (a, b):
+            id_legado = a.atualizar_concurso(IFSP_NOME, "previsto", fonte="gran")
+            visto = a.buscar_registro(IFSP_NOME, pci_id=IFSP_SUBSTITUTO_PCI)
+            assert (visto["id"], visto["pci_id"]) == (id_legado, None)
+
+            assert _gravar_tecnico(b, link="") == id_legado
+            assert _gravar_substituto(a, link="") == 2
+
+            tecnico = a.buscar_registro("", pci_id=IFSP_TECNICO_PCI)
+            substituto = a.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI)
+            assert (tecnico["id"], tecnico["data_fim_inscricao"]) == (1, IFSP_TECNICO_PRAZO)
+            assert (substituto["id"], substituto["data_fim_inscricao"]) == (
+                2, IFSP_SUBSTITUTO_PRAZO,
+            )
+
+    def test_caminho_de_um_escritor_nao_muda(self, db):
+        """Guarda: os casos de identidade da ADR-0005, num escritor so, dao o
+        mesmo resultado de antes.
+
+        Nasce verde e nao prova conserto nenhum: prova que a transacao
+        protegida nao trocou o resultado de nenhum passo da ordem de
+        identidade. O esperado esta escrito a mao, passo a passo.
+        """
+        id_legado = db.atualizar_concurso(
+            IFSP_NOME, "previsto", LINK_IFSP_GRAN, url_indice=URL_INDICE_GRAN, fonte="gran",
+        )
+        assert id_legado == 1
+
+        # Pelo nome: linha sem chave casa com item que traz pci_id, e e
+        # rechaveada (R-81).
+        assert _gravar_substituto(db, link="") == 1
+        substituto = db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI)
+        assert (substituto["id"], substituto["data_fim_inscricao"]) == (
+            1, IFSP_SUBSTITUTO_PRAZO,
+        )
+
+        # Mesmo nome, outra chave: e outro edital, e entra como linha nova
+        # (R-80, R-83).
+        assert _gravar_tecnico(db, link="") == 2
+        tecnico = db.buscar_registro("", pci_id=IFSP_TECNICO_PCI)
+        assert (tecnico["id"], tecnico["data_fim_inscricao"]) == (2, IFSP_TECNICO_PRAZO)
+
+        # Item sem chave (Gran): a ordem de sempre. Pelo link chega na linha 1,
+        # e a chave que ela ganhou fica (R-82).
+        assert db.atualizar_concurso(
+            IFSP_NOME, "previsto", LINK_IFSP_GRAN, url_indice=URL_INDICE_GRAN, fonte="gran",
+        ) == 1
+        substituto = db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI)
+        assert (substituto["id"], substituto["pci_id"], substituto["status"]) == (
+            1, IFSP_SUBSTITUTO_PCI, "previsto",
+        )
