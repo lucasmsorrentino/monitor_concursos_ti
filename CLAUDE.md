@@ -144,7 +144,7 @@ Config is via a dotenv file. **It does NOT live in the repo folder** — the rep
 - `dias_fonte_parada` — days of identical content before a source is reported frozen (default 21, see `src/utils/saude_fontes.py`).
 - `pci_primeira_carga` — what to do the FIRST time PCI runs in an area, when dozens or hundreds of editais arrive at once. `individual` (default, one card each), `resumo_uf` (one message per state), `silencioso` (seed the DB only). Detected from the DB (`contar_por_fonte('pci') == 0`), not from a flag file. From the second run on, always the normal one-card-per-novelty flow. Invalid values fall back to `individual` with a warning — a typo must never turn into silence.
 
-Rule of thumb: **eligibility keys are TI-only.** The other areas keep `pci_slugs`/`pci_nacional` and never get any of the new keys — a per-area filter outside TI is a product decision, not a config accident.
+Rule of thumb: **eligibility keys are TI-only.** The other areas keep `pci_slugs`/`pci_nacional` and never get any of the new keys — a per-area filter outside TI is a product decision, not a config accident. Why, and why the rule deliberately has no guard in code (the safe default *is* the rule), is specified in [SPEC-004](docs/specs/SPEC-004-areas-de-conhecimento.md) R-118 to R-120.
 
 Model selection: `LLM_MODEL` takes precedence over `OLLAMA_MODEL` (main.py uses `os.getenv("LLM_MODEL") or os.getenv("OLLAMA_MODEL", "llama3.1")`). Routing rules in the "LLM backends" section above. Timeout/retry vars are `LLM_TIMEOUT_S` / `LLM_RETRIES` / `LLM_RETRY_DELAY_S`; the old `OLLAMA_*` names still work as aliases (the backend in production is `claude -p`, so the Ollama naming was misleading).
 
