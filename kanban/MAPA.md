@@ -1,10 +1,10 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-12-01 14:42. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-01 20:03. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 34 tickets: 6 backlog, 28 integrado
+- 35 tickets: 6 backlog, 1 aprovado, 28 integrado
 - Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
 - Ondas: 9; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
@@ -78,13 +78,14 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-028 ★ | G- | opus (high) | principal | backlog | A regra de nome e de fusao, escrita como tabela de decisao |
+| T-028 ★ | G- | opus (high) | principal | aprovado | A regra de nome e de fusao, escrita como tabela de decisao |
 
-### Onda 7 — depois de T-020, T-026, T-028 (1 em paralelo)
+### Onda 7 — depois de T-020, T-026, T-028 (2 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-027 ★ | M+ | glm (high) | principal | backlog | Identidade e escrita na mesma transacao protegida |
+| T-035 | M+ | glm (high) | principal | backlog | O numero que distingue o orgao, invisivel para a heuristica de identidade |
 
 ### Onda 8 — depois de T-020, T-026, T-027, T-028 (1 em paralelo)
 
@@ -105,8 +106,8 @@ Nenhum: tickets paralelos não tocam os mesmos arquivos.
 - T-020: 5 ticket(s) dependem dele diretamente
 - T-026: 4 ticket(s) dependem dele diretamente
 - T-024: 3 ticket(s) dependem dele diretamente
+- T-028: 3 ticket(s) dependem dele diretamente
 - T-021: 2 ticket(s) dependem dele diretamente
-- T-028: 2 ticket(s) dependem dele diretamente
 
 ## Grafo
 
@@ -160,6 +161,7 @@ graph LR
   end
   subgraph O7["Onda 7"]
     T027["T-027 · M+ · Identidade e escrita na mesma transacao "]
+    T035["T-035 · M+ · O numero que distingue o orgao, invisive"]
   end
   subgraph O8["Onda 8"]
     T029["T-029 · P+ · Constante duplicada e caso acentuado no "]
@@ -197,6 +199,7 @@ graph LR
   T031 --> T033
   T034 --> T033
   T032 --> T034
+  T028 --> T035
   classDef integrado fill:#d1fae5,stroke:#059669
   class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032,T033,T034 integrado
   classDef critico stroke-width:3px
