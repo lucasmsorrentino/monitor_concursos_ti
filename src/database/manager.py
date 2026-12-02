@@ -730,13 +730,28 @@ class DatabaseManager:
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
         # le como ausente, e o COALESCE do UPDATE apagaria o pci_id gravado.
         pci_id = _pci_id_ou_none(pci_id)
+        # Transacao que este metodo nao abriu: recusa antes de tocar na
+        # conexao, e sem desfazer o que e do chamador. A API do `sqlite3` nao
+        # distingue a transacao deferred que ja pegou o cadeado de escrita da
+        # que nao pegou (`in_transaction` e True nas duas), e a transacao e da
+        # conexao: nao se abre outra dentro. Supor que a de fora protege deixa
+        # a decisao de identidade correr sem o cadeado (R-98). Sem como saber,
+        # recusar e a unica resposta honesta. Nada de rollback aqui: o
+        # trabalho pendente da transacao e de quem a abriu.
+        if self.conn.in_transaction:
+            self.logger.error(
+                f"TRANSACAO AJA ABERTA na area {self.area}: nome={nome!r} "
+                f"pci_id={pci_id!r} link={link!r}. A conexao esta em transacao "
+                f"que este metodo nao abriu, e ele nao sabe se ela pediu o "
+                f"cadeado de escrita. O concurso NAO foi gravado nesta rodada."
+            )
+            return 0
         cursor = self.conn.cursor()
         try:
             # O cadeado antes da busca: decisao e escrita na mesma transacao
-            # (R-98). Se a conexao ja esta em transacao, e ela que protege; a
-            # transacao e da conexao e nao se abre outra dentro.
-            if not self.conn.in_transaction:
-                cursor.execute(_BEGIN_PROTEGIDO)
+            # (R-98). A transacao e sempre deste metodo; a que vinha de fora
+            # foi recusada acima.
+            cursor.execute(_BEGIN_PROTEGIDO)
             existente = self.buscar_registro(
                 nome, link=link, url_indice=url_indice, pci_id=pci_id or ""
             )
