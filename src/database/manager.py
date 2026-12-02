@@ -791,6 +791,13 @@ class DatabaseManager:
             self.conn.rollback()
             self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
             return 0
+        except BaseException:
+            # O cadeado de escrita e da conexao. Excecao que nao e do banco (um
+            # defeito na decisao, por exemplo) nao pode sair daqui com ele na
+            # mao: ficaria tomado ate a proxima escrita desta conexao, e todo
+            # outro escritor esperaria e falharia.
+            self.conn.rollback()
+            raise
 
     def zerar_colisoes_de_identidade(self) -> None:
         """Esvazia as colisoes acumuladas. O bot chama no comeco de cada rodada.
