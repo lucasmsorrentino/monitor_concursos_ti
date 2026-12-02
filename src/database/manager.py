@@ -80,8 +80,7 @@ prioridade, a fase mais avancada e o que falta a linha casada, o nome e a
 chave finais entram no mesmo UPDATE, e o `Fundido` so vai para o log depois
 do commit, inclusive quando quem falha e o proprio commit. Nenhum outro
 caminho apaga linha.
-Escrita que, mesmo assim, bate na unicidade (uma linha gravada
-por outro escritor entre a busca e a escrita) e logada como
+Escrita que, mesmo assim, bate na unicidade e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
 que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
 O bot zera a lista no comeco de cada rodada. Nunca engolida.
@@ -89,6 +88,24 @@ O log nomeado sai para todo `sqlite3.IntegrityError`, que o SQLite levanta
 tambem por NOT NULL, CHECK e gatilho; a lista e mais estreita que o log: so
 entra a escrita que o proprio erro acusa como violacao de unicidade, porque
 o alerta fala de duplicidade de identidade.
+
+A decisao de identidade e a escrita que dela decorre acontecem na mesma
+transacao, e ela pede o cadeado de escrita ANTES da busca (`BEGIN IMMEDIATE`,
+R-98). Entre a busca e o UPDATE nao ha janela para outra conexao: quem chega
+nesse meio espera (ate `timeout`, 10 s) e so busca depois do commit, e a
+busca dela ve a chave que esta conexao gravou. Sem isso, a busca lia uma
+linha sem chave, outra conexao a rechaveava, e o UPDATE gravava pelo id ja
+escolhido pisando na chave que o outro acabou de por na linha. E garantia
+para o segundo escritor (servico residente do Telegram, varredura com
+thread, outro processo no mesmo arquivo); hoje ha um escritor so, por
+construcao. O cadeado e da conexao: conexao compartilhada entre threads nao
+e esse caso. A janela que produzia a colisao de identidade (linha gravada
+por outro escritor entre a busca e a escrita) fechou com ela; o log e a
+lista ficam como guarda.
+Quem espera o cadeado alem da espera falha com `BANCO BLOQUEADO` no log,
+com o nome, o `pci_id` e o link da linha que ficou sem gravar: bloqueio tem
+nome proprio e nao se confunde com falha de disco nem com colisao. Fica
+fora de `colisoes_de_identidade`, porque nao e duplicidade.
 
 Preservar o `id` importa: ele vai no `callback_data` dos botoes do Telegram,
 entao trocar de id invalida os botoes de mensagens ja enviadas.
@@ -678,6 +695,13 @@ class DatabaseManager:
         exatamente a mesma regra. Preservar o `id` e obrigatorio: ele viaja no
         callback_data dos botoes do Telegram de mensagens ja enviadas.
 
+        Busca e escrita correm na mesma transacao, que pede o cadeado de
+        escrita antes da busca (R-98): outra conexao que escreva no mesmo
+        arquivo espera o commit, e a busca dela ja ve esta escrita. Se a
+        conexao ja esta em transacao, e ela que protege. A busca que o
+        chamador fez antes desta chamada nao vale aqui dentro: a resolucao e
+        refeita a cada chamada.
+
         O nome da linha casada segue a tabela de decisao da ADR-0005
         (:meth:`_decidir_nome`). Quando ela manda fundir, as linhas que
         disputam o nome novo somem na mesma transacao e a linha casada, que
@@ -698,6 +722,10 @@ class DatabaseManager:
                 acusa como violacao de unicidade (`UNIQUE constraint failed`):
                 outro `sqlite3.IntegrityError` (NOT NULL, CHECK, gatilho) sai
                 no log com o mesmo nome e fica fora da lista e do alerta.
+                Bloqueio do banco (outro escritor segurando o cadeado alem da
+                espera) sai no log como `BANCO BLOQUEADO` e fica fora da lista
+                e do alerta: nao e duplicidade. Em todo erro a transacao e
+                devolvida ao banco, inclusive quando o erro nao e do SQLite.
         """
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
         # le como ausente, e o COALESCE do UPDATE apagaria o pci_id gravado.
@@ -940,7 +968,11 @@ class DatabaseManager:
         """Marca o concurso com um dos tres estados validos.
 
         Returns:
-            bool: True se a linha foi atualizada, False se estado invalido ou id inexistente.
+            bool: True se a linha foi atualizada, False se estado invalido, id
+                inexistente ou erro de escrita. Bloqueio do banco (outro
+                escritor segurando o cadeado alem da espera) sai no log como
+                `BANCO BLOQUEADO`; nao ha decisao de identidade aqui, entao a
+                escrita nao pede o cadeado antes: pega-o no proprio UPDATE.
         """
         if estado not in _ESTADOS_VALIDOS:
             self.logger.error(f"Estado invalido: {estado!r} (validos: {_ESTADOS_VALIDOS})")
