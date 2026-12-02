@@ -299,11 +299,24 @@ custa exatamente uma varredura, nao um dia.
   linhas de ordinal (distritos navais, regioes de TRT, conselhos regionais), mas elas estao protegidas hoje
   por acidente: ou o ordinal lhes da token de dois caracteres, ou a chave `pci_id` distinta ja veta.
 
-  Enquanto esta regra nao estiver cumprida, o R-100 carrega um veto proprio no `manager.py`: recusa fundir
-  quando os dois nomes trazem numero isolado de 1 a 3 digitos e os conjuntos diferem. E guarda de nao apagar
-  linha no caso duvidoso, nao conserto. **Divida declarada:** quem fecha e esta regra, e quem a cumprir mexe
-  em quem casa com quem no sistema inteiro, entao a prova pede o veredito de antes e depois sobre a lista real
-  de nomes de producao, par por par, sem nenhum par mudando de veredito sem linha escrita.
+  **CUMPRIDA em 02/12/2026**, merge `7862b7e`, 797 testes verdes. O texto do requisito acima nao mudou; o que
+  se registra aqui e a situacao. A regra do numero foi enumerada como tabela (N01 a N08) na ADR-0005 antes do
+  codigo, e o veredito de antes e depois foi medido sobre as 1945 linhas reais: 795.244 pares comparados, 1153
+  casavam antes e depois, **seis mudaram**, cada um com a linha escrita que diz por que a mudanca esta certa
+  (tabela na ADR-0005). Tres sao os pares de TRF da direcao 1, que param de casar; tres sao do ano, na direcao
+  2, e passam a casar, todos da mesma linha 1436. Nenhum par mudou por causa de ordinal, e as 17 linhas de
+  ordinal que escapavam por acidente passam a escapar pela regra.
+
+  **O veto do `manager.py` fica, e mudou de lugar na ordem.** Ele passou a ser conferido ANTES da heuristica,
+  o que o torna independente da heuristica que ele guarda. Medido no parecer: hoje ele e **redundante para
+  seguranca de dado**, porque a heuristica consertada ja recusa o par sozinha, e vale como defesa em
+  profundidade. So sai depois de existir um teste que prove apagamento de linha com o veto ausente **e** a
+  heuristica dizendo «mesmo orgao», que e o unico estado em que ele e a unica barreira.
+
+  **O que esta regra NAO fez, e segue aberto:** as tres linhas ja gravadas na linha errada (ids 1259, 1318 e
+  1405) **nao foram reparadas** e a duplicata da direcao 2 (1436) nao foi fundida. O conserto impede escrita
+  errada nova; nao desfaz a antiga. Reparo pede julgamento do dono. E este merge esta so no `main` local: a
+  producao segue com o comportamento antigo enquanto nao houver deploy.
 
 ## 4. Decisoes do dono
 
