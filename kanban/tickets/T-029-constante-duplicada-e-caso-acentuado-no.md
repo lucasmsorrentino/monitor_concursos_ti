@@ -3,7 +3,7 @@ id: T-029
 titulo: Constante duplicada e caso acentuado no teste da ordem sem pci_id
 tipo: codigo
 nivel: P+
-status: backlog
+status: revisando
 repo: principal
 spec: [SPEC-003, R-82]
 depende_de: [T-020, T-026, T-028, T-027]
@@ -11,6 +11,14 @@ toca: [tests/test_database_manager.py]
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-02T16:11-03:00
+branch: t/T-029-constante-duplicada-e-caso-acentuado-no
+executor: codex-terra
+executor_impl: glm-flash
+corpo_lancado: c078c9f85681
+fora_do_toca: []
+ponta: 0028b387d2710abd4dbdc3e94b85854deb727c31
+executor_rev: codex-terra
 ---
 # T-029 · Constante duplicada e caso acentuado no teste da ordem sem pci_id
 
@@ -81,3 +89,13 @@ quadro estiver livre, pode andar antes.
 
 **O padrao para a retro:** `.upper()` em nome acentuado dentro de teste que depende de `COLLATE NOCASE` e uma
 armadilha com dois casos conhecidos neste arquivo. Vale checagem automatica, nao vigilancia.
+
+**Decisão do arquiteto (2026-12-02 15:58):** Esclarecimento do arquiteto, 02/12/2026, escrito depois do lancamento: o 'Fora do escopo' diz 'qualquer linha de src/', e o plano de testes MANDA aplicar a mutacao NULLIF(TRIM(pci_id), '') no fallback de nome de buscar_registro, que mora em src/database/manager.py. As duas coisas convivem, e e assim que se le: a mutacao e MEDIDA, nao entrega. Aplique, rode o teste, registre o vermelho, DESFACA. O que 'fora do escopo' proibe e linha de src/ no diff final, nao a mutacao temporaria que prova o conserto. Se voce ja parou por causa desta contradicao, nao e culpa sua: era ambiguidade do ticket, e esta nota e a correcao dela. Confira com 'git diff -- src/' antes de fechar o relatorio: tem de vir vazio.
+
+**Decisão do arquiteto (2026-12-02 16:11):** Erro do arquiteto, reconhecido em 02/12/2026: este ticket nasceu vencido. Eu o gerei do parecer 6 do T-020 sem conferir a base, e as duas ressalvas ja tinham sido atendidas em 01/12 pelo commit cca0084, exigidas pelo revisor do T-028 na rodada 1 e integradas ANTES de eu liberar o T-029 em 02/12 15:57. Conferi as tres afirmacoes do implementador por medida propria, sem acreditar no relatorio: cca0084 e ancestral de HEAD e mexeu so no arquivo do toca; URL_INDICE_GRAN tem UMA definicao de modulo, na linha 1103; e o passo por nome busca 'ifsp - sp' em ASCII contra a linha gravada 'IFSP - SP', com competidor 'IFSP' de id menor, afirmando por_nome==substituto e por_entidade==competidor, que e exatamente o aceite. Para o revisor: a entrega material desta rodada e a PROVA, nao codigo. Julgue se os seis aceites estao de fato cumpridos na base e se a mutacao prova o que diz; diff vazio e o esperado aqui, nao um implementador que faltou. O padrao para a retro nao e o do .upper() acentuado, que o implementador varreu e nao achou outro caso: e este, que ressalva de parecer antigo tem de ser conferida contra a base antes de virar ticket, porque outra esteira pode ter passado por cima dela.
+
+## Histórico
+- 2026-12-02 15:57 backlog → pronto · liberado: T-027 e T-035 integrados; o quadro esta limpo
+- 2026-12-02 15:57 pronto → fazendo · implementador · glm-flash P+ high
+- 2026-12-02 16:11 fazendo → entregue · implementador: ENTREGUE · relatório T-029-implementador-1.md · 14 min · ticket mudou depois do prompt
+- 2026-12-02 16:11 entregue → revisando · revisor · codex-terra M- medium

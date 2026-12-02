@@ -3,7 +3,7 @@ id: T-027
 titulo: Identidade e escrita na mesma transacao protegida
 tipo: codigo
 nivel: M+
-status: aprovado
+status: integrado
 repo: principal
 spec: [SPEC-003, R-98]
 depende_de: [T-020, T-026, T-028, T-035]
@@ -11,14 +11,15 @@ toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-id
 recursos: []
 afinidade:
 retornos: 1
-atualizado: 2026-12-02T01:40-03:00
+atualizado: 2026-12-02T01:50-03:00
 branch: t/T-027-identidade-e-escrita-na-mesma-transacao
-executor: codex-terra
+executor: script
 executor_impl: glm
 corpo_lancado: 034eddde805a
 fora_do_toca: []
 ponta: e4edca34c440d598883f29fa9146d0613a602107
 executor_rev: codex-terra
+executor_int: script
 ---
 # T-027 · Identidade e escrita na mesma transacao protegida
 
@@ -157,3 +158,5 @@ Depende do T-020 integrado, porque mexe nas mesmas funcoes e o T-020 e o dono de
 - 2026-12-02 01:25 fazendo → entregue · implementador: ENTREGUE · relatório T-027-implementador-2.md · 19 min · ticket mudou depois do prompt
 - 2026-12-02 01:26 entregue → revisando · revisor · codex-terra M+ high
 - 2026-12-02 01:40 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-027-revisor-2.md · 14 min
+- 2026-12-02 01:48 aprovado → integrando · integrador · script
+- 2026-12-02 01:50 integrando → integrado · integrador: INTEGRADO · relatório T-027-integrador-1.md · 2 min
