@@ -79,6 +79,17 @@ assumem o caminho escolhido; ajuste o nome ao comportamento decidido, nunca o co
 - Backfill das 1700 linhas que ja estao no banco, ou reavaliar o que ja foi notificado.
 
 ## Notas do arquiteto
+**Acrescentado em 02/12/2026, do parecer do ticket da transacao protegida.** Este e o primeiro ticket da
+fila que escreve `tests/test_concurso_bot.py`, e por isso herda um conserto de texto que nao e dele:
+- [ ] A docstring do ajudante `_outro_escritor` (hoje por volta da linha 955) explica o papel dele como
+      «aquele que a regra de identidade nao ve, porque grava entre a busca e a escrita». Essa janela
+      **fechou**: a decisao de identidade e a escrita acontecem na mesma transacao protegida, e o metodo
+      recusa transacao que nao abriu. O ajudante continua valido, porque forca violacao de unicidade por
+      gatilho, que e outra coisa. Corrija so a explicacao, para dizer o que ele faz de fato. **Nao mexa no
+      corpo do ajudante nem em teste nenhum que o use.**
+E o mesmo tratamento dos comentarios velhos do outro arquivo de teste: texto envelhecido se conserta no
+ticket que ja abre o arquivo, nunca em ticket proprio.
+
 
 - **A decisao do Lucas vem primeiro, e sao tres caminhos.** Nenhum e obviamente melhor; o custo e o ruido
   sao diferentes:

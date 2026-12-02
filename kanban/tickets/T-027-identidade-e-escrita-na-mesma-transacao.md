@@ -3,19 +3,22 @@ id: T-027
 titulo: Identidade e escrita na mesma transacao protegida
 tipo: codigo
 nivel: M+
-status: fazendo
+status: aprovado
 repo: principal
 spec: [SPEC-003, R-98]
 depende_de: [T-020, T-026, T-028, T-035]
-toca: [src/database/manager.py, tests/test_database_manager.py]
+toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-identidade-do-concurso.md]
 recursos: []
 afinidade:
-retornos: 0
-atualizado: 2026-12-02T00:23-03:00
+retornos: 1
+atualizado: 2026-12-02T01:40-03:00
 branch: t/T-027-identidade-e-escrita-na-mesma-transacao
-executor: glm
+executor: codex-terra
 executor_impl: glm
-corpo_lancado: d65ec07b4b41
+corpo_lancado: 034eddde805a
+fora_do_toca: []
+ponta: e4edca34c440d598883f29fa9146d0613a602107
+executor_rev: codex-terra
 ---
 # T-027 · Identidade e escrita na mesma transacao protegida
 
@@ -73,6 +76,61 @@ Oráculo: os ids, prazos e chaves escritos a mao no fixture.
 - **Criar o servico residente de Telegram.** Este ticket so deixa o banco pronto para quando ele existir.
 
 ## Notas do arquiteto
+**Achado do arquiteto na volta 2, antes do parecer (02/12/2026): o nome do erro esta escrito errado.** A
+string e `TRANSACAO AJA ABERTA`, com um «AJA» que deveria ser «JA». Esta em cinco lugares, medidos:
+`src/database/manager.py` nas linhas 106, 739 e 758, `tests/test_database_manager.py:2476` e
+`docs/adr/0005-identidade-do-concurso.md:66`. Os outros erros nomeados do projeto, `BANCO BLOQUEADO`,
+`COLISAO DE IDENTIDADE` e `COLISAO DE NOME`, usam portugues correto sem acento, que e o padrao.
+
+Nao e defeito de comportamento: o erro sai, tem nome proprio e tem teste. E defeito de contrato escrito, e
+contrato escrito errado e o tipo de coisa que ninguem conserta depois, porque o teste passa a afirmar o
+erro de digitacao. O teste da linha 2476 ja faz isso.
+
+**Destino, decidido por mim para nao gastar volta inteira num token:** se este parecer pedir outra volta por
+qualquer motivo de merito, a correcao das cinco ocorrencias entra nela. Se o parecer vier limpo ou so com
+ressalva, eu dobro isto no ticket do mapa de teste da ADR, ampliando o `toca` dele, em vez de abrir ticket
+proprio. O revisor nao precisa reprovar por causa disto; precisa so conferir que eu contei certo as cinco
+ocorrencias e que nao existe uma sexta.
+
+**Volta 2, decidida pelo arquiteto em 02/12/2026. O parecer esta certo, e a correcao e a mais barata das
+duas que ele ofereceu.** Medido hoje, nao suposto:
+- `self.atualizar_concurso` nao aparece em `manager.py`: **nenhum chamador interno**.
+- O unico chamador de producao e o `salvar` dentro do `bot.py`, e ele **nao abre transacao**.
+- Os dois `BEGIN` internos do manager sao de schema (`_abrir_unicidade` e o vizinho) e nao chamam este metodo.
+- E o texto do proprio R-98 diz que ele e **requisito de garantia, nao defeito vivo**: um escritor so por
+  construcao, sem thread, async nem multiprocessing, com o `flock -n` do `run_daily.sh` barrando duas
+  varreduras ao mesmo tempo.
+
+**A decisao: o contrato fica explicito e o metodo RECUSA rodar dentro de transacao que ele nao abriu.**
+Erro nomeado no log, devolve 0, nao escreve nada. A razao e a que o parecer provou: a API do `sqlite3` do
+Python nao distingue transacao deferred que **ja pegou** o cadeado de escrita de uma que **nao pegou**
+(`in_transaction` e `True` nas duas), e supor que a transacao de fora protege foi exatamente o que a
+reproducao do revisor derrubou, perdendo um edital. Sem como saber, recusar e a unica resposta honesta.
+
+**Nao implemente revalidacao.** Ela e a outra metade do «ou» do R-98 e seria maquinaria para um caminho que
+nenhum chamador usa e que o `flock` ja exclui. Se algum dia um chamador precisar escrever dentro de
+transacao propria, ele abre com `BEGIN IMMEDIATE` e o metodo passa a ver uma transacao protegida; a decisao
+de como detectar isso fica para quando existir o chamador.
+
+**E assim a Exigencia 2 do parecer se resolve por subtracao, nao por esperteza.** O teste do caso de
+transacao preexistente passa a ser **deterministico e sem sincronizacao nenhuma**: abre `BEGIN` deferred,
+chama, e exige devolver 0, o erro nomeado no log e **nenhuma** escrita (os dois editais originais intactos,
+conferidos por `buscar_registro`). O teste fragil, que sincronizava na tentativa de pegar o cadeado em vez
+da obtencao dele, **desaparece** em vez de ficar mais esperto. Prove por mutacao que a recusa tem valor:
+tirar a recusa tem de matar esse teste.
+
+**A `docs/adr/0005-identidade-do-concurso.md` entrou no `toca`** desta volta. A linha dela que diz que a
+colisao que sobra «e a linha gravada por outro escritor entre a busca e a escrita» descreve a janela que
+esta entrega fecha, e o revisor apontou isso como pendencia minha. Atualize-a no commit `docs:`, dizendo o
+que fechou e o que o metodo passa a recusar. **Pela mesma licao do ticket anterior:** aceite que manda «X
+continua valendo» ou que fecha o que X descreve pede o arquivo de X dentro do `toca`, senao a unica saida do
+implementador e sair do escopo.
+
+**O que o parecer acertou e eu confirmo, para nao gastar volta nisso:** a lista de «11 arquivos fora do
+toca» que o `coletar` imprimiu **nao e desvio seu**. Ela saiu de eu ter emendado o commit base depois de a
+branch nascer dele, e o merge do `main` que eu trouxe para a branch resolveu. O diff real da sua entrega tem
+dois arquivos, os dois no `toca`.
+
 **T-035 entrou no `depende_de` (arquiteto, 02/12/2026).** Nao e dependencia de conteudo: e disputa de
 arquivo. O T-035 passou a escrever `src/database/manager.py` (a ordem das duas guardas de
 `_relacao_de_orgao`), que e o arquivo central deste ticket. Os dois em paralelo dariam conflito no mesmo
@@ -92,3 +150,10 @@ Depende do T-020 integrado, porque mexe nas mesmas funcoes e o T-020 e o dono de
 ## Histórico
 - 2026-12-02 00:23 backlog → pronto · liberado: destravado pela integracao da regra do numero; o manager.py esta livre agora. Proxima peca da identidade: identidade e escrita na mesma transacao (R-98).
 - 2026-12-02 00:23 pronto → fazendo · implementador · glm M+ high
+- 2026-12-02 00:59 fazendo → entregue · implementador: ENTREGUE · relatório T-027-implementador-1.md · 36 min · fora do toca: 11 arquivo(s)
+- 2026-12-02 00:59 entregue → revisando · revisor · codex-terra M+ high
+- 2026-12-02 01:07 revisando → pronto · revisor: REPROVADO · relatório T-027-revisor-1.md · 8 min · ticket mudou depois do prompt
+- 2026-12-02 01:07 pronto → fazendo · implementador · glm M+ high
+- 2026-12-02 01:25 fazendo → entregue · implementador: ENTREGUE · relatório T-027-implementador-2.md · 19 min · ticket mudou depois do prompt
+- 2026-12-02 01:26 entregue → revisando · revisor · codex-terra M+ high
+- 2026-12-02 01:40 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-027-revisor-2.md · 14 min
