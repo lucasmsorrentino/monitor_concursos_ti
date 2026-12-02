@@ -87,10 +87,10 @@ espaco), cada palavra do nome cai em um destes casos, e so nestes:
 
 #### A regra, em tres frases
 
-- Os dois nomes trazem numero de orgao, e os conjuntos de valores diferem: **orgaos diferentes**. Nenhuma outra
-  palavra do nome conta.
-- Numero de orgao que so um dos nomes traz e **sobra legitima**, como a sigla: uma fonte escreveu o numero (ou o
-  ordinal) e a outra nao. O resto decide.
+- Os dois nomes trazem numero de orgao, e os conjuntos de valores diferem: **orgaos diferentes**. Um numero a
+  mais de um lado e numero diferente, nao sobra. Nenhuma outra palavra do nome conta.
+- Numero de orgao num nome e nenhum no outro e **sobra legitima**, como a sigla: uma fonte escreveu o numero (ou
+  o ordinal) e a outra nao escreveu nenhum. O resto decide.
 - O resto decide como antes: UF diferente nos dois nomes separa; descontados os tipos genericos, o que sobra tem
   de ser igual, ou sobra legitima (sigla de UF, sigla do orgao, numero de orgao).
 
@@ -101,8 +101,8 @@ espaco), cada palavra do nome cai em um destes casos, e so nestes:
 | Linha | Caso | Exemplos | Veredito | Hoje | Por que |
 | --- | --- | --- | --- | --- | --- |
 | N01 | Numero de orgao igual nos dois nomes, em qualquer grafia | "TRF 2" x "Concurso TRF 2"; "Concurso TRF 02" x "Concurso TRF 2"; "Concurso TRF 2" x "Concurso TRF 2ª Regiao" | mesmo orgao | o 1º e o 2º: certo; o 3º: outro orgao (direcao 2) | compara pelo valor: `02`, `2` e `2a` sao o numero 2. No 3º, `regiao` e tipo generico (N05). Uma fonte escreve o ordinal e a outra nao: e variacao de grafia, nao orgao diferente |
-| N02 | Numero de orgao diferente nos dois nomes, em qualquer grafia | "Concurso TRF 2" x "Concurso TRF 6"; "Concurso TRF 2" x "Concurso TRF 10"; "Concurso TRF 2ª Regiao" x "Concurso TRF 6ª Regiao"; "Concurso TRF 2" x "Concurso TRF 6ª Regiao" | orgaos diferentes | o 1º: mesmo orgao (direcao 1); o 2º, o 3º e o 4º: certo | o numero e o que nomeia o orgao. O 1º casa hoje porque o `2` e o `6` tem um caractere e `tokens_nome` os descarta com o ruido; os outros tres acertam por acidente, porque `10`, `6a` e `regiao` tem dois caracteres ou mais, e nao podem regredir |
-| N03 | Numero de orgao num nome so | "Concurso TRF" x "Concurso TRF 2"; "Concurso TRF 2026" x "Concurso TRF 2 2026"; "Concurso TRF 123" x "Concurso TRF 2 123" | mesmo orgao, pelo nome | certo | sobra legitima: uma fonte escreveu o numero e a outra nao. E a regra estreita do veto do manager, que so ve numero nos DOIS nomes. No 3º a fusao e vetada do mesmo jeito, porque os conjuntos {123} e {2, 123} diferem (L29) |
+| N02 | Numero de orgao diferente nos dois nomes, em qualquer grafia | "Concurso TRF 2" x "Concurso TRF 6"; "Concurso TRF 2" x "Concurso TRF 10"; "Concurso TRF 2ª Regiao" x "Concurso TRF 6ª Regiao"; "Concurso TRF 2" x "Concurso TRF 6ª Regiao"; "Concurso TRF 123" x "Concurso TRF 2 123" | orgaos diferentes | o 1º e o 5º: mesmo orgao (direcao 1); o 2º, o 3º e o 4º: certo | o numero e o que nomeia o orgao. O 1º casa hoje porque o `2` e o `6` tem um caractere e `tokens_nome` os descarta com o ruido; o 5º porque o `2` de um lado so some e sobram dois `{trf, 123}`. Os do meio acertam por acidente, porque `10`, `6a` e `regiao` tem dois caracteres ou mais, e nao podem regredir. Com numero nos dois nomes, os conjuntos de valores tem de ser iguais: um numero a mais de um lado e numero diferente, nao sobra |
+| N03 | Numero de orgao num nome so, e nenhum no outro | "Concurso TRF" x "Concurso TRF 2"; "Concurso TRF 2026" x "Concurso TRF 2 2026"; "Prefeitura de Franca" x "Prefeitura de Franca Edital 01/2026" | mesmo orgao | certo, salvo o 3º (outro orgao, direcao 2) | sobra legitima: uma fonte escreveu o numero e a outra nao escreveu nenhum. E a regra estreita do veto do manager, que so ve numero nos DOIS nomes. O 3º e o numero de edital de um lado so (N06) |
 | N04 | Ano, num nome so ou nos dois | "Prefeitura de Patis - MG" x "Prefeitura de Patis MG 2026"; "Concurso SEE SP 2025" x "Concurso SEE SP 2026" | mesmo orgao | outro orgao (direcao 2) | o ano nomeia o edital, nao o orgao. Dois editais do mesmo orgao se separam pela chave (R-80, R-83), nunca pelo nome |
 | N05 | A palavra que acompanha o ordinal | "regiao", em "8ª Regiao" | descontada, como tipo generico | fica nos tokens | e a palavra que vem com o numero quando o orgao e escrito por extenso: "Tribunal Regional do Trabalho da 8ª Regiao" e o TRT 8. `regiao` nao nomeia orgao nenhum, como `regional`, que ja e tipo generico |
 | N06 | Numero de edital | "Prefeitura de Franca Edital 01/2026" x "Prefeitura de Franca Edital 02/2026" | orgaos diferentes, para o casamento | ja separa | `01/2026` vira `01` e `2026`: o ano sai (N04) e o `01` e um numero de um a tres digitos, indistinguivel de numero de orgao sem um dicionario de contexto. O veto do manager tambem o le como numero. Caso duvidoso nao junta: um falso negativo cria uma linha a mais, um falso positivo grava um edital na linha do outro. Num nome so, e sobra legitima (N03). Producao, 01/12/2026: nenhuma ocorrencia |
