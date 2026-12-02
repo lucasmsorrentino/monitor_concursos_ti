@@ -2,8 +2,10 @@
 
 **Data:** 25/11/2026
 **Estado:** aceita
-**Spec:** `docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md`, secoes 2.1, 2.2, 3.1 (R-80 a R-86, R-99 e
-R-100) e 4 itens 1 e 6
+**Spec:** `docs/specs/SPEC-003-identidade-do-concurso-e-cota-da-llm.md`, secoes 2.1, 2.2, 3.1 (R-80 a R-86, R-99,
+R-100 e R-105) e 4 itens 1 e 6
+**Emenda 01/12/2026:** secao "O numero no nome: a tabela de veredito", no fim da Identidade, e a ordem das guardas
+do eixo 3.
 
 ## Contexto
 
@@ -57,6 +59,109 @@ e nenhum fallback mais fraco pode dizer que e. Vale nos tres fallbacks.
   rodada o `bot.py` le as colisoes que o banco acumulou e avisa no chat da area, uma vez por dia, com a
   contagem e ate cinco linhas por area, nome e `pci_id`.
 
+### O numero no nome: a tabela de veredito (R-105)
+
+O quarto passo da ordem de identidade, `mesma_entidade` (`src/utils/text.py`), compara so os tokens
+**discriminantes** dos dois nomes: desconta os tipos genericos de orgao (`TIPOS_ORGAO`), recusa o par quando os
+dois nomes trazem UF conhecida e as UFs diferem, e aceita sobra apenas quando ela e ruido de grafia (sigla de
+UF, ou sigla do orgao, que se reconhece pelo CAIXA ALTA no nome original). **O numero que nomeia o orgao e um
+token discriminante.** Esta secao diz o que cada numero no nome significa, e foi escrita antes do codigo, como a
+tabela do R-100 e pelo mesmo motivo: o defeito tem duas direcoes opostas (junta orgaos diferentes, separa o mesmo
+orgao), e sem a tabela cada volta conserta o caso que o revisor trouxe.
+
+#### O que um numero no nome e
+
+Depois de `normalizar_nome` (sem acento, em minuscula, com cada caractere que nao e letra nem digito virado
+espaco), cada palavra do nome cai em um destes casos, e so nestes:
+
+1. **Numero de orgao:** so digitos, de 1 a 3 (`2`, `02`, `10`), ou ordinal de 1 a 3 digitos seguido de `a` ou
+   `o` (`2a`, `13o`). Na normalizacao `ª` e `º` perdem o acento e `°` vira espaco, entao `2ª`, `2º` e `2°` sao
+   o numero 2. Compara **pelo valor**: `02`, `2` e `2a` sao o mesmo numero. E o numero que nomeia o orgao (TRF
+   2, TRT 10, 8ª Regiao, CRP/05). O limite de tres digitos e o do veto do manager, para os dois nunca
+   discordarem sobre o que e numero isolado.
+2. **Ano:** so digitos, exatamente 4 (`2026`). Nomeia o edital, nao o orgao: e ruido, e fica fora dos tokens em
+   qualquer posicao do nome.
+3. **Qualquer outra palavra com digito** (`trf3`, `com1odn`, numero de cinco ou mais digitos): nao e numero
+   isolado, nem para esta heuristica nem para o veto. E token inteiro, como sempre foi. Separar a sigla do numero
+   que vem colado nela e outra decisao, e nao esta tomada aqui.
+
+#### A regra, em tres frases
+
+- Os dois nomes trazem numero de orgao, e os conjuntos de valores diferem: **orgaos diferentes**. Um numero a
+  mais de um lado e numero diferente, nao sobra. Nenhuma outra palavra do nome conta.
+- Numero de orgao num nome e nenhum no outro e **sobra legitima**, como a sigla: uma fonte escreveu o numero (ou
+  o ordinal) e a outra nao escreveu nenhum. O resto decide.
+- O resto decide como antes: UF diferente nos dois nomes separa; descontados os tipos genericos, o que sobra tem
+  de ser igual, ou sobra legitima (sigla de UF, sigla do orgao, numero de orgao).
+
+#### A tabela
+
+"Hoje" e o veredito de `mesma_entidade` antes desta regra, medido em 01/12/2026.
+
+| Linha | Caso | Exemplos | Veredito | Hoje | Por que |
+| --- | --- | --- | --- | --- | --- |
+| N01 | Numero de orgao igual nos dois nomes, em qualquer grafia | "TRF 2" x "Concurso TRF 2"; "Concurso TRF 02" x "Concurso TRF 2"; "Concurso TRF 2" x "Concurso TRF 2ª Regiao" | mesmo orgao | o 1º e o 2º: certo; o 3º: outro orgao (direcao 2) | compara pelo valor: `02`, `2` e `2a` sao o numero 2. No 3º, `regiao` e tipo generico (N05). Uma fonte escreve o ordinal e a outra nao: e variacao de grafia, nao orgao diferente |
+| N02 | Numero de orgao diferente nos dois nomes, em qualquer grafia | "Concurso TRF 2" x "Concurso TRF 6"; "Concurso TRF 2" x "Concurso TRF 10"; "Concurso TRF 2ª Regiao" x "Concurso TRF 6ª Regiao"; "Concurso TRF 2" x "Concurso TRF 6ª Regiao"; "Concurso TRF 123" x "Concurso TRF 2 123" | orgaos diferentes | o 1º e o 5º: mesmo orgao (direcao 1); o 2º, o 3º e o 4º: certo | o numero e o que nomeia o orgao. O 1º casa hoje porque o `2` e o `6` tem um caractere e `tokens_nome` os descarta com o ruido; o 5º porque o `2` de um lado so some e sobram dois `{trf, 123}`. Os do meio acertam por acidente, porque `10`, `6a` e `regiao` tem dois caracteres ou mais, e nao podem regredir. Com numero nos dois nomes, os conjuntos de valores tem de ser iguais: um numero a mais de um lado e numero diferente, nao sobra |
+| N03 | Numero de orgao num nome so, e nenhum no outro | "Concurso TRF" x "Concurso TRF 2"; "Concurso TRF 2026" x "Concurso TRF 2 2026"; "Prefeitura de Franca" x "Prefeitura de Franca Edital 01/2026" | mesmo orgao | certo, salvo o 3º (outro orgao, direcao 2) | sobra legitima: uma fonte escreveu o numero e a outra nao escreveu nenhum. E a regra estreita do veto do manager, que so ve numero nos DOIS nomes. O 3º e o numero de edital de um lado so (N06) |
+| N04 | Ano, num nome so ou nos dois | "Prefeitura de Patis - MG" x "Prefeitura de Patis MG 2026"; "Concurso SEE SP 2025" x "Concurso SEE SP 2026" | mesmo orgao | outro orgao (direcao 2) | o ano nomeia o edital, nao o orgao. Dois editais do mesmo orgao se separam pela chave (R-80, R-83), nunca pelo nome |
+| N05 | A palavra que acompanha o ordinal | "regiao", em "8ª Regiao" | descontada, como tipo generico | fica nos tokens | e a palavra que vem com o numero quando o orgao e escrito por extenso: "Tribunal Regional do Trabalho da 8ª Regiao" e o TRT 8. `regiao` nao nomeia orgao nenhum, como `regional`, que ja e tipo generico |
+| N06 | Numero de edital | "Prefeitura de Franca Edital 01/2026" x "Prefeitura de Franca Edital 02/2026" | orgaos diferentes, para o casamento | ja separa | `01/2026` vira `01` e `2026`: o ano sai (N04) e o `01` e um numero de um a tres digitos, indistinguivel de numero de orgao sem um dicionario de contexto. O veto do manager tambem o le como numero. Caso duvidoso nao junta: um falso negativo cria uma linha a mais, um falso positivo grava um edital na linha do outro. Num nome so, e sobra legitima (N03). Producao, 01/12/2026: nenhuma ocorrencia |
+| N07 | Sigla colada ao numero | "TRF3 - Tribunal Regional Federal da 3ª Regiao" x "Concurso TRF 3 (MS/SP)"; "Com1ºDN" | nao casa | nao casa | `trf3` e `com1odn` sao token inteiro (caso 3), e o veto tambem nao os le como numero. Separar a sigla e outra decisao. Producao: as linhas 1192 e 1259 sao o mesmo tribunal em duas linhas, hoje e depois, e fica para outro ticket |
+| N08 | Numero igual, com UF num nome so | "Concurso TRF 3 (MS/SP)" x "Concurso TRF 3" | mesmo orgao | mesmo orgao | `ms` e `sp` sao sigla de UF: sobra legitima, pela regra de hoje. A regra do numero nao mexe nela |
+
+Cada linha tem teste em `tests/test_text_utils.py`: N01, `test_ordinal_e_numero_cru_do_mesmo_orgao_casam` e
+`test_zero_a_esquerda_nao_cria_orgao_novo`; N02, `test_trf_de_numeros_diferentes_nao_e_o_mesmo_orgao`,
+`test_numero_de_dois_digitos_continua_discriminando`, `test_numero_a_mais_de_um_lado_e_orgao_diferente` e
+`test_numero_diferente_em_outra_grafia_continua_discriminando`; N03, `test_numero_num_nome_so_nao_separa_o_mesmo_orgao`;
+N04, `test_ano_no_nome_nao_separa_o_mesmo_orgao`; N05, `test_ordinal_entra_pelo_valor`, em `TestTokensNome`; N06,
+o ultimo caso de N03 e o caso de «Edital 02/2026» em N02; N07, `test_sigla_colada_ao_numero_e_token_inteiro` e o
+ultimo caso de `test_numero_diferente_em_outra_grafia_continua_discriminando`; N08,
+`test_numero_igual_com_uf_num_nome_so_continua_casando`. O caminho do numero ate a busca e `TestCasamentoPelaBusca`,
+pela costura publica `buscar_registro`, com as tres linhas de producao plantadas com os ids que tinham.
+
+#### O veto do numero no manager, e a ordem das guardas
+
+O veto do R-100 fica em `_relacao_de_orgao` (`src/database/manager.py`) e nao sai: e guarda de nao apagar linha,
+e so o dono decide tirar. Com esta regra, `mesma_entidade` passa a dizer que "Concurso TRF 2" e "Concurso TRF 6"
+sao orgaos diferentes, e o veto so continuava a ser alcancado porque a funcao consultava a heuristica antes de
+conferir os numeros: com a regra nova e a ordem antiga, dezenove testes da L29 falham, todos com `Motivo:
+outro orgao` no log, onde antes saia `numero distinto no nome`. Por isso **o veto e conferido antes da heuristica**, e a
+definicao do eixo 3 muda: o valor e **numero distinto** quando os dois nomes trazem numero isolado e os
+conjuntos diferem, seja qual for o resto do nome. E o que a SPEC-003 ja descrevia do veto («recusa fundir quando
+os dois nomes trazem numero isolado de 1 a 3 digitos e os conjuntos diferem»), e faz a guarda deixar de depender
+da heuristica que ela guarda.
+
+As duas guardas nao leem o numero do mesmo jeito, e a fusao precisa passar pelas duas: o veto so ve digitos crus
+(nao ve `2a`, nem o resto do nome), e a heuristica ve o ordinal como numero e as palavras. Nenhuma aceita sozinha
+um par de numeros diferentes: os ordinais que diferem a heuristica recusa (N02), e os digitos crus que diferem o
+veto recusa, mesmo quando as palavras dizem o contrario.
+
+#### Antes e depois, sobre a lista real de producao
+
+Medido em 01/12/2026, em leitura (sha256 `59f3aa21d0304db3`, 1945 linhas, 795.244 pares na mesma area): 1.153
+pares casam antes e depois, 794.085 nao casam antes nem depois, e **6 mudam**. Nenhum outro par muda.
+
+| Linhas de producao (id) | Nomes | Antes | Depois | Por que a mudanca esta certa |
+| --- | --- | --- | --- | --- |
+| 1318 x 1405 | "Concurso TRF 2" x "Concurso TRF 6" | casa | nao casa | tribunais diferentes; 2 e 6 sao numero de orgao (N02). Direcao 1 |
+| 1259 x 1318 | "Concurso TRF 3 (MS/SP)" x "Concurso TRF 2" | casa | nao casa | tribunais diferentes; 3 e 2 sao numero de orgao (N02). Direcao 1 |
+| 1259 x 1405 | "Concurso TRF 3 (MS/SP)" x "Concurso TRF 6" | casa | nao casa | tribunais diferentes; 3 e 6 sao numero de orgao (N02). Direcao 1 |
+| 777 x 1436 | "Prefeitura de Uirapuru - GO" x "Concurso Prefeitura de Uirapuru GO 2026" | nao casa | casa | o mesmo orgao; a unica diferenca e o ano (N04). Direcao 2 |
+| 957 x 1436 | "Prefeitura de Uirapuru GO" x "Concurso Prefeitura de Uirapuru GO 2026" | nao casa | casa | o mesmo orgao; a unica diferenca e o ano (N04). Direcao 2 |
+| 1436 x 1899 | "Concurso Prefeitura de Uirapuru GO 2026" x "Concurso Prefeitura de Uirapuru GO" | nao casa | casa | o mesmo orgao; a unica diferenca e o ano (N04). Direcao 2 |
+
+A direcao 2, medida: tres pares de producao nao casam hoje por causa de ano, nenhum por causa de ordinal, e os
+tres passam a casar. E uma linha so, a 1436 (area EDUCACAO, sem chave, fonte Gran), duplicata do grupo da
+Prefeitura de Uirapuru. O que muda para ela: um item sem chave, cujo nome difira do nome dela so pelo ano, e que
+chegue ao quarto passo (sem chave que case, sem link especifico, sem nome exato de outra linha), passa a casar
+com a linha 777, a de menor `id` do grupo. Um item com o nome exato dela continua casando com ela pelo nome, no
+terceiro passo, como hoje. Esta regra nao apaga nem funde linha nenhuma: a fusao, se acontecer, e da tabela do
+R-100, e pelo caminho dela. As 17 linhas com ordinal no nome (distritos navais, regioes de TRT, conselhos
+regionais) nao mudam nenhum veredito: escapavam por acidente e passam a escapar pela regra.
+
+Os grupos de mesma entidade na mesma area passam de 60 para 59: o dos tres TRF se desfaz, e o de Uirapuru
+absorve a 1436. Os outros 58 ficam iguais.
+
 ### Nome da linha casada: a tabela de decisao (R-100)
 
 Esta secao substitui a regra conservadora do R-99, que valia "enquanto a regra de nome nao estiver escrita
@@ -90,16 +195,18 @@ por esse orgao passava a achar a linha errada. A causa comum e que a regra nunca
 2. A chave de C contra k: **nulas** (as duas nulas) / **iguais** / **so C** (so a linha em conflito tem
    chave) / **so k** (so o item tem chave) / **diferentes** (as duas tem chave e discordam).
 3. O orgao do nome novo contra o do nome atual: **mesmo orgao** / **numero distinto** / **outro orgao**.
-   **Outro orgao** e `mesma_entidade(nome novo, nome atual)` falso. Quando ela e verdadeira, o valor e
-   **numero distinto** se os **dois** nomes trazem numero isolado de 1 a 3 digitos e os conjuntos desses
-   numeros diferem, e **mesmo orgao** em qualquer outro caso. Numero isolado se define pela **mesma
-   normalizacao** que a decisao de entidade usa: e cada palavra de `normalizar_nome(nome).split()` feita so
-   de digitos, com 1 a 3 digitos, comparada pelo valor (`02` e `2` sao o mesmo numero). A normalizacao troca
-   todo caractere que nao seja letra ou digito por espaco, entao `TRF 2`, `TRF_2`, `TRF-2`, `TRF.2`,
-   `TRF/2` e `01/2026` trazem numero, e `TRF2`, `2a` (e `2ª`) e o ano `2026` nao. Assim a guarda e a
-   heuristica de entidade nunca discordam sobre quais sao as palavras do nome, e nenhum separador fica de
-   fora (um regex proprio sobre o nome cru tratava `_` como letra, e `TRF_2` contra `TRF_6` fundia).
-   Nome com numero contra nome sem numero e
+   O valor e **numero distinto** quando os **dois** nomes trazem numero isolado de 1 a 3 digitos e os
+   conjuntos desses numeros diferem, seja qual for o resto do nome: e a primeira conferencia, antes da
+   heuristica, para a guarda nao depender dela (secao "O numero no nome"). Fora disso, **outro orgao** e
+   `mesma_entidade(nome novo, nome atual)` falso, e **mesmo orgao** e verdadeira. Numero isolado se define
+   pela **mesma normalizacao** que a decisao de entidade usa: e cada palavra de
+   `normalizar_nome(nome).split()` feita so de digitos, com 1 a 3 digitos, comparada pelo valor (`02` e `2`
+   sao o mesmo numero). A normalizacao troca todo caractere que nao seja letra ou digito por espaco, entao
+   `TRF 2`, `TRF_2`, `TRF-2`, `TRF.2`, `TRF/2` e `01/2026` trazem numero, e `TRF2`, `2a` (e `2ª`) e o ano
+   `2026` nao. Assim a guarda e a heuristica de entidade nunca discordam sobre quais sao as palavras do
+   nome, e nenhum separador fica de fora (um regex proprio sobre o nome cru tratava `_` como letra, e
+   `TRF_2` contra `TRF_6` fundia). Para a heuristica, `2a` e o numero 2 e `2026` e ruido; a diferenca nao
+   abre brecha, e o porque esta na secao do numero. Nome com numero contra nome sem numero e
    **mesmo orgao**: a regra estreita foi medida em producao em 01/12/2026, cobre todos os pares de risco
    observados e nao veta nenhuma das fusoes legitimas medidas.
 4. Quantas linhas estao em conflito: **uma** / **mais de uma**.
@@ -188,15 +295,14 @@ Por que cada decisao:
   o nome que tem, e a linha do outro orgao fica intacta. Vale com qualquer chave, iguais inclusive: a regra
   de fusao exige o mesmo orgao. E a classe do quarto defeito: o cenario exato do parecer que o achou e a
   linha L12, e `test_nome_nao_vira_de_outro_orgao_o_caso_do_parecer_5` continua sendo a prova dele.
-- **L29.** `mesma_entidade` diz que "Concurso TRF 2" e "Concurso TRF 6" sao o mesmo orgao: `tokens_nome`
-  descarta toda palavra de menos de dois caracteres, entao o numero de um digito, que e o que distingue um
-  tribunal do outro, nao entra nos tokens, e os dois nomes ficam com o mesmo conjunto discriminante
-  (`{trf}`). Medido em producao em
-  01/12/2026: tres linhas da area TI, "Concurso TRF 3 (MS/SP)", "Concurso TRF 2" e "Concurso TRF 6", todas
-  sem chave, formam um grupo que a fusao apagaria. Quando os dois nomes trazem numero e os numeros
-  discordam, o caso e duvidoso, e caso duvidoso nao apaga linha: nada funde, M fica com o nome atual e o
-  conflito vai para o log, com qualquer chave e qualquer quantidade de C. O conserto de `mesma_entidade`,
-  que tambem decide o casamento de identidade, e outra decisao; esta linha so impede a fusao.
+- **L29.** Os dois nomes trazem numero isolado e os numeros discordam: e o caso duvidoso, e caso duvidoso
+  nao apaga linha. Nada funde, M fica com o nome atual e o conflito vai para o log, com qualquer chave e
+  qualquer quantidade de C. Medido em producao em 01/12/2026: tres linhas da area TI, "Concurso TRF 3
+  (MS/SP)", "Concurso TRF 2" e "Concurso TRF 6", todas sem chave, formam um grupo que a fusao apagaria se
+  dependesse so do nome. Esta linha impede a fusao desde antes de o numero ser regra no casamento, e
+  continua valendo agora que e (secao "O numero no nome"): o veto e conferido antes da heuristica de
+  entidade, entao o mesmo grupo que ela hoje separa no quarto passo ainda aqui encontraria a guarda, se um
+  item chegasse pelo link de uma linha com o nome de outra.
 - **L30.** Sem conflito nada se funde, entao o numero distinto nao tem o que vetar: vale o mesmo que em L01
   e L02.
 
@@ -282,6 +388,12 @@ O backup do arquivo do banco antes da primeira execucao em producao e passo do d
   nao muda (R-82).
 - O `UNIQUE` saiu da definicao da tabela. Quem procurar a unicidade no `CREATE TABLE` nao a acha: ela esta
   em `idx_editais_identidade`.
+- O numero que nomeia o orgao separa orgaos diferentes e junta o mesmo orgao escrito de duas formas, no
+  quarto passo da busca. Em producao, 01/12/2026: tres pares deixam de casar (os tres TRF da area TI) e tres
+  passam a casar (a linha 1436, de Uirapuru, com o grupo dela), e nenhum outro muda (secao "O numero no
+  nome"). A linha 1436 fica candidata a fusao pela tabela do R-100, na primeira rodada em que um item do grupo
+  chegue ao quarto passo com o nome dela. O que ja foi gravado na linha errada, e as duplicatas que o ano e o
+  ordinal criaram, nao sao reparados por esta regra.
 
 ## O que nao se vai fazer
 
@@ -292,3 +404,7 @@ O backup do arquivo do banco antes da primeira execucao em producao e passo do d
 - Recriar outra tabela, ou recriar esta de novo, apoiado nesta excecao.
 - Fundir linha por caminho que a tabela de decisao acima nao preveja, nem «so para o caso obvio».
   Estado novo entra primeiro como linha da tabela, com o seu teste, e so depois no codigo.
+- Separar a sigla do numero colado nela (`TRF3`, `Com1ºDN`) em sigla e numero. Para o casamento e para o
+  veto, `trf3` e token inteiro (secao "O numero no nome", caso 3 e N07).
+- Tirar o veto do numero de `_relacao_de_orgao` porque a heuristica de entidade passou a distinguir os
+  numeros. O veto e guarda de nao apagar linha e foi adiantado, nao retirado: so o dono decide.
