@@ -1,18 +1,18 @@
 ---
 id: T-036
-titulo: Mapa de teste da linha N05 da ADR-0005 aponta o teste errado
-tipo: docs
+titulo: Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado
+tipo: codigo
 nivel: P-
 status: backlog
 repo: principal
 spec: [SPEC-003, R-105]
-depende_de: [T-035]
-toca: [docs/adr/0005-identidade-do-concurso.md]
+depende_de: [T-035, T-027, T-029]
+toca: [docs/adr/0005-identidade-do-concurso.md, src/database/manager.py, tests/test_database_manager.py]
 recursos: []
 afinidade:
 retornos: 0
 ---
-# T-036 · Mapa de teste da linha N05 da ADR-0005 aponta o teste errado
+# T-036 · Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado
 
 ## Contexto
 
@@ -36,16 +36,30 @@ nao cobriu.
 - [ ] As outras sete linhas da tabela, N01 a N04 e N06 a N08, **nao mudam**. A correcao e de uma linha
 - [ ] Todo teste citado na tabela existe com o nome escrito: para cada um,
       `git grep -c "def <nome>" -- tests/` devolve 1. Cole a saida no relatorio
-- [ ] Nenhum arquivo de `src/` nem de `tests/` aparece no diff
+- [ ] Fora das cinco ocorrencias da grafia, **nenhuma outra linha** de `src/` ou de `tests/` aparece no diff
+- [ ] **Segundo texto errado, acrescentado em 02/12/2026: a grafia do erro nomeado.** A string e
+      `TRANSACAO AJA ABERTA`, com um «AJA» que deveria ser «JA». Troque as **cinco** ocorrencias, contadas
+      por mim e confirmadas pelo revisor do ticket da transacao: `src/database/manager.py` nas linhas 106,
+      739 e 758, `tests/test_database_manager.py:2476` e `docs/adr/0005-identidade-do-concurso.md:66`
+- [ ] A prova da troca e uma busca, com as duas saidas no relatorio: `git grep -c "AJA ABERTA" -- src tests
+      docs` nao devolve nada, e `git grep -c "TRANSACAO JA ABERTA" -- src tests docs` devolve as cinco
+- [ ] Suite inteira verde, com a contagem antes e depois. Nenhum teste muda de nome e nenhuma assercao
+      afrouxa: a do `:2476` so passa a esperar a grafia certa
 
 ## Plano de testes
-Costura: nenhuma. E ticket de documento e nao acrescenta comportamento; a verificacao e a busca do aceite,
-que prova que cada nome citado existe.
+Costura: nenhuma costura nova. Os dois consertos sao de texto e nao acrescentam comportamento: um e
+linha de tabela na ADR, o outro e a grafia de um erro nomeado que o teste da linha 2476 ja afirma. A
+verificacao sao as buscas do aceite, que provam que todo nome citado existe e que a grafia velha
+nao sobrevive.
 Oráculo: a mutacao E do parecer `kanban/relatorios/T-035-revisor-1.md`, que mediu qual teste morre quando
 `regiao` sai dos tipos genericos. **Nao releia o esperado da tabela de hoje:** e justamente ela que esta
 errada nesta linha.
-- Nenhum teste nasce vermelho. A prova deste ticket e a saida da busca do aceite, mais a suite inteira
-  continuando verde, com a contagem antes e depois para mostrar que nada de codigo foi tocado.
+- Nenhum teste nasce vermelho, porque nenhum comportamento muda. A prova sao as buscas do aceite, mais
+  a suite inteira continuando verde, com a contagem antes e depois.
+- **Mutacao nao se aplica, e isto esta escrito para o revisor nao a pedir.** Trocar o texto de um erro
+  nomeado nao tem mutante que distinga comportamento, e ponteiro de teste numa tabela nao e codigo.
+  Quem faz as vezes da mutacao e a busca: a grafia velha nao sobrevive em lugar nenhum do repo, e
+  todo nome citado na tabela existe.
 
 ## Fora do escopo
 - Renomear, mover, editar ou criar qualquer teste. O conserto e no documento.
@@ -55,6 +69,15 @@ errada nesta linha.
 - A SPEC-003 e o `CLAUDE.md`, que descrevem a regra e nao o mapa de testes.
 
 ## Notas do arquiteto
+**Ampliado em 02/12/2026, e por isso deixou de ser `tipo: docs`.** O ticket nasceu so para o mapa de teste
+da N05. Entrou o segundo texto errado, a grafia do erro nomeado, que vive em `src/` e no teste, e por isso
+o `toca` cresceu e o tipo virou `codigo`. Os dois sao a mesma especie de defeito: **texto que afirma algo
+falso dentro do documento ou do contrato que os testes consultam.** O do mapa manda proteger o teste
+errado; o da grafia faz o teste da linha 2476 afirmar o erro de digitacao. Juntar os dois num P- custa
+menos que dois ciclos, e nenhum dos dois muda comportamento.
+
+**Passou a depender tambem do T-027**, porque a grafia nasceu la e o `manager.py` e o `toca` central dele.
+
 
 **De onde vem:** ressalva documental do `kanban/relatorios/T-035-revisor-1.md`, secao «Padroes». O revisor
 sugeriu o ticket e eu concordei.

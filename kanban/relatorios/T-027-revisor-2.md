@@ -1,0 +1,29 @@
+APROVADO COM RESSALVAS
+Esteira: revisor · codex-terra (gpt-6.1-terra) · nível M+ · esforço high · 2026-12-02 01:26 → 2026-12-02 01:40 (14 min)
+Resumo: A identidade e a escrita ficam protegidas pela mesma transação; o método recusa transação alheia sem desfazê-la e registra bloqueios. O aceite e as provas foram conferidos; restam ressalvas documentais e de processo.
+Arquivos: src/database/manager.py; tests/test_database_manager.py; docs/adr/0005-identidade-do-concurso.md. Todos no toca.
+Commits, em ordem desde o merge-base: ce71cc4 quadro: a regra do numero integrada, o destino das ressalvas e o mapa errado na ADR; d07278f test: a decisao de identidade e a escrita na mesma transacao protegida contra outro escritor; 66013b4 feat: a busca de identidade e a escrita ficam na mesma transacao, com o cadeado pedido antes da busca; 9c06a72 test: erro que nao e do banco no meio da escrita nao sai com o cadeado do banco na mao; d51b1b9 feat: excecao que nao e do banco devolve o cadeado do banco antes de subir; d6f846c test: falha de bloqueio do banco entra no log com nome proprio, nos dois caminhos de escrita; 35ccd89 feat: falha de bloqueio do banco sai no log como BANCO BLOQUEADO, com a linha que nao foi gravada; 66908fb docs: a transacao protegida da identidade, o BANCO BLOQUEADO e a janela que fechou, no contrato do manager; ce5532f Merge branch 'main' into t/T-027-identidade-e-escrita-na-mesma-transacao; aab6133 test: transacao aberta pelo chamador e recusada sem escrever nada; fea5bb8 feat: atualizar_concurso recusa a transacao que ele nao abriu, sem gravar e sem desfazer; e4edca3 docs: o contrato da escrita recusa a transacao que nao abriu, e a ADR registra a janela que fechou.
+Testes que nascem verdes: test_rechave_revalida_a_linha_antes_de_gravar e test_caminho_de_um_escritor_nao_muda, guardas de comportamento anterior; passaram no primeiro commit de testes.
+
+## Spec
+
+- SPEC-003-identidade-do-concurso-e-cota-da-llm.md:149 (R-98): manager.py:756-770 recusa transação alheia e abre BEGIN IMMEDIATE antes da busca. A decisão e os caminhos de escrita ficam na mesma transação. ADR-0005:59-68 descreve a garantia e a recusa, que segue a decisão explícita do arquiteto.
+- Intercalação e preservação de chaves e prazos: tests/test_database_manager.py:2291 e :2330 exercitam duas conexões e a fusão; :2436 verifica recusa, registros e trabalho pendente do chamador. A guarda sequencial em :2399 cobre resultados anteriores. Bloqueio nomeado: manager.py:864-878 e teste em tests/test_database_manager.py:2514. A suíte não mostra lentidão observável nesta medição, mas o tempo de suíte não é benchmark controlado.
+- As dependências T-020, T-026, T-028 e T-035 são ancestrais de HEAD. O diff desde o merge-base contém apenas os três arquivos autorizados.
+
+## Prova
+
+- Medi com a venv indicada, Windows, suíte completa, sem marcadores nem variáveis de ambiente adicionais, base e ponta em paralelo: "C:/Users/Lucas/Documents/automation/monitor_concursos/.venv/Scripts/python.exe" -m pytest -q -rs → merge-base 189fb7b: 797 passed, 0 failed, 0 skipped, 157.28 s; ponta e4edca3: 805 passed, 0 failed, 0 skipped, 155.90 s. -rs não listou pulados. --collect-only -q confirmou 797 e 805 testes; 797 + 8 = 805. Lint: não configurado.
+- O implementador afirmou 804/0/0 na base ce5532f e 805/0/0 na ponta: mediu apenas a segunda volta, enquanto minha base é o merge-base real com main, anterior à primeira volta. As medidas são compatíveis; não repeti a suíte em ce5532f.
+- No primeiro test d07278f, pytest tests/test_database_manager.py -k "duas_escritas_intercaladas or rechave_revalida or caminho_de_um_escritor" deu 1 failed, 2 passed, 152 deselected: a corrida recebeu (1, 1, 1), não (1, 1, 2). No test aab6133, -k transacao_aberta_pelo_chamador deu 1 failed, 158 deselected: retornou 1 em vez de 0. Falhas comportamentais, não de coleta.
+- Em worktree separado, conferi o diff antes de cada mutação: BEGIN IMMEDIATE → BEGIN produziu 2 failed, 2 passed, 155 deselected nos testes de intercalação e guardas; desligar a recusa produziu 1 failed, 158 deselected no teste da transação alheia; trocar o nome BANCO BLOQUEADO produziu 1 failed, 158 deselected no teste de bloqueio; remover a preservação do pci_id no UPDATE produziu 1 failed, 158 deselected na guarda sequencial. A primeira mutação cobre proteção, intercalação e chave; as demais cobrem recusa, log e resultado sequencial. Os worktrees temporários foram removidos.
+- Ressalva de processo já commitado: o docs e4edca3 também alterou comentário e docstring em tests/test_database_manager.py, sem alterar comportamento. Não se exige reescrever histórico.
+
+## Padrões
+
+- As cinco ocorrências de TRANSACAO AJA ABERTA foram confirmadas em src/database/manager.py:106, :739, :758, tests/test_database_manager.py:2476 e docs/adr/0005-identidade-do-concurso.md:66; a busca em src, tests e docs não encontrou sexta. Ressalva de contrato/documentação: a grafia deve ser TRANSACAO JA ABERTA; o arquiteto já destinou a correção ao ticket do mapa de testes da ADR caso não haja outra volta.
+- tests/test_concurso_bot.py:955-961 conserva descrição de outro escritor gravando entre busca e escrita, janela agora protegida. Sugestão de ticket: “Atualizar descrição da colisão no teste do bot”, nível P, toca [tests/test_concurso_bot.py]. A correção está fora do toca atual.
+- Nenhuma violação adicional das regras do projeto ou cheiro de código com impacto no aceite foi identificado.
+
+Desvios e riscos: O log de recusa e bloqueio não alimenta o alerta de colisões, como documentado; eventual alerta próprio depende de decisão de produto. A medição de tempo não substitui benchmark isolado.
+Pendências: corrigir a grafia no ticket já indicado pelo arquiteto; atualizar a docstring do teste do bot; decidir reconhecimento de transação protegida externa apenas se surgir chamador que precise dela.
