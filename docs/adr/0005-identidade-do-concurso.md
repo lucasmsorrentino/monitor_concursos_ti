@@ -109,6 +109,16 @@ espaco), cada palavra do nome cai em um destes casos, e so nestes:
 | N07 | Sigla colada ao numero | "TRF3 - Tribunal Regional Federal da 3ª Regiao" x "Concurso TRF 3 (MS/SP)"; "Com1ºDN" | nao casa | nao casa | `trf3` e `com1odn` sao token inteiro (caso 3), e o veto tambem nao os le como numero. Separar a sigla e outra decisao. Producao: as linhas 1192 e 1259 sao o mesmo tribunal em duas linhas, hoje e depois, e fica para outro ticket |
 | N08 | Numero igual, com UF num nome so | "Concurso TRF 3 (MS/SP)" x "Concurso TRF 3" | mesmo orgao | mesmo orgao | `ms` e `sp` sao sigla de UF: sobra legitima, pela regra de hoje. A regra do numero nao mexe nela |
 
+Cada linha tem teste em `tests/test_text_utils.py`: N01, `test_ordinal_e_numero_cru_do_mesmo_orgao_casam` e
+`test_zero_a_esquerda_nao_cria_orgao_novo`; N02, `test_trf_de_numeros_diferentes_nao_e_o_mesmo_orgao`,
+`test_numero_de_dois_digitos_continua_discriminando`, `test_numero_a_mais_de_um_lado_e_orgao_diferente` e
+`test_numero_diferente_em_outra_grafia_continua_discriminando`; N03, `test_numero_num_nome_so_nao_separa_o_mesmo_orgao`;
+N04, `test_ano_no_nome_nao_separa_o_mesmo_orgao`; N05, `test_ordinal_entra_pelo_valor`, em `TestTokensNome`; N06,
+o ultimo caso de N03 e o caso de «Edital 02/2026» em N02; N07, `test_sigla_colada_ao_numero_e_token_inteiro` e o
+ultimo caso de `test_numero_diferente_em_outra_grafia_continua_discriminando`; N08,
+`test_numero_igual_com_uf_num_nome_so_continua_casando`. O caminho do numero ate a busca e `TestCasamentoPelaBusca`,
+pela costura publica `buscar_registro`, com as tres linhas de producao plantadas com os ids que tinham.
+
 #### O veto do numero no manager, e a ordem das guardas
 
 O veto do R-100 fica em `_relacao_de_orgao` (`src/database/manager.py`) e nao sai: e guarda de nao apagar linha,
@@ -378,6 +388,12 @@ O backup do arquivo do banco antes da primeira execucao em producao e passo do d
   nao muda (R-82).
 - O `UNIQUE` saiu da definicao da tabela. Quem procurar a unicidade no `CREATE TABLE` nao a acha: ela esta
   em `idx_editais_identidade`.
+- O numero que nomeia o orgao separa orgaos diferentes e junta o mesmo orgao escrito de duas formas, no
+  quarto passo da busca. Em producao, 01/12/2026: tres pares deixam de casar (os tres TRF da area TI) e tres
+  passam a casar (a linha 1436, de Uirapuru, com o grupo dela), e nenhum outro muda (secao "O numero no
+  nome"). A linha 1436 fica candidata a fusao pela tabela do R-100, na primeira rodada em que um item do grupo
+  chegue ao quarto passo com o nome dela. O que ja foi gravado na linha errada, e as duplicatas que o ano e o
+  ordinal criaram, nao sao reparados por esta regra.
 
 ## O que nao se vai fazer
 
