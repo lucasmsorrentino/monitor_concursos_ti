@@ -3,7 +3,7 @@ id: T-028
 titulo: A regra de nome e de fusao, escrita como tabela de decisao
 tipo: codigo
 nivel: G-
-status: aprovado
+status: integrado
 repo: principal
 spec: [SPEC-003, R-100]
 depende_de: [T-020, T-026, T-033]
@@ -11,9 +11,9 @@ toca: [src/database/manager.py, tests/test_database_manager.py, docs/adr/0005-id
 recursos: []
 afinidade:
 retornos: 3
-atualizado: 2026-12-01T20:03-03:00
+atualizado: 2026-12-01T21:28-03:00
 branch: t/T-028-a-regra-de-nome-e-de-fusao-escrita-como
-executor: codex
+executor: script
 executor_impl: opus
 corpo_lancado: 14ed6b33bd30
 sessao: c0d39652-cea8-4600-aa0a-604079980396
@@ -21,6 +21,7 @@ fora_do_toca: [tests/test_concurso_bot.py]
 ponta: 93d92901810fdafbce9f937843ae997254213038
 executor_rev: codex
 motivo: volta 4 restrita aos tres casos do parecer 3, com criterio de parada escrito
+executor_int: script
 ---
 # T-028 · A regra de nome e de fusao, escrita como tabela de decisao
 
@@ -230,6 +231,8 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 
 **Decisão do arquiteto (2026-12-01 19:50):** Decisao sobre a 3a reprovacao: nao quebra. A condicao que eu escrevi na volta 3 era quebrar se voltasse reprovado FORA das tres exigencias, e este parecer esta dentro da terceira. Volta 4 no mesmo nivel, restrita aos tres casos, com os nomes e os resultados que o proprio parecer mediu e escreveu em tabela. O revisor nao esta sendo dificil: cada um dos tres e mutacao nomeada com efeito medido, e um deles apaga linha. Mas tambem nao se faz volta 5 por prova nao destrutiva: vale o criterio de parada da nota acima.
 
+**Decisão do arquiteto (2026-12-01 21:26):** OK do Lucas: 2026-12-01 — autorizado por ele nesta data, por escrito no chat («Autorizado»), depois de ler o que a autorizacao cobre. O que foi apresentado antes do sim, medido em producao em leitura sobre 1945 linhas: a fusao volta a acontecer; no maximo 14 linhas consumidas em 13 grupos, todas duplicatas do mesmo orgao (Campinas, UEPB, UFBA, SEMED Porto Velho, Chapeco, Unitins, Iacanga, UFMS, Patis, Canto do Buriti, Joinville); fusao apaga linha e os botoes do Telegram da linha fundida param de funcionar; os tres TRF ficam protegidos pela guarda do numero, provada por mutacao; os outros 47 grupos tem chaves que discordam e a tabela nao os toca. Backup do banco antes do deploy foi recomendado pelo implementador e pelo arquiteto. Transcrito pelo arquiteto; a decisao e do dono.
+
 ## Histórico
 - 2026-12-01 16:22 backlog → pronto · liberado: autorizado pelo dono, ultima peca estrutural da fase
 - 2026-12-01 16:25 pronto → fazendo · implementador · opus G- high
@@ -250,3 +253,5 @@ ignorar, porque o defeito dele **nao aparece como teste vermelho**: aparece como
 - 2026-12-01 19:54 fazendo → entregue · implementador: ENTREGUE · relatório T-028-implementador-4.md · 5 min · fora do toca: 1 arquivo(s)
 - 2026-12-01 19:54 entregue → revisando · revisor · codex G- high
 - 2026-12-01 20:03 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-028-revisor-4.md · 10 min
+- 2026-12-01 21:26 aprovado → integrando · integrador · script
+- 2026-12-01 21:28 integrando → integrado · integrador: INTEGRADO · relatório T-028-integrador-1.md · 2 min

@@ -1,11 +1,11 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-12-01 20:03. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-01 21:28. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 35 tickets: 6 backlog, 1 aprovado, 28 integrado
-- Caminho crítico restante (peso 12): T-020 → T-028 → T-027 → T-029
+- 35 tickets: 6 backlog, 29 integrado
+- Caminho crítico restante (peso 6): T-015 → T-019 → T-030
 - Ondas: 9; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 3 aviso(s)
 
@@ -27,11 +27,11 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-008 | P+ | glm-flash (high) | principal | integrado | Script de diagnostico da producao |
 | T-013 | M- | glm | principal | integrado | Matar as nove mutacoes que sobreviveram na decisao de elegibilidade |
 | T-014 | M- | glm | principal | integrado | Matar as mutacoes sobreviventes na esfera e na porta do MCP |
-| T-015 | M- | glm | principal | integrado | Estreitar as assercoes frouxas do loader, do bot e do resumo |
+| T-015 ★ | M- | glm | principal | integrado | Estreitar as assercoes frouxas do loader, do bot e do resumo |
 | T-016 | P- | glm-flash | principal | integrado | A porta do MCP e o filtro no retrato do diagnostico |
 | T-017 | M- | glm | principal | integrado | Conferir que a rechave de fonte nao perdeu concurso |
 | T-018 | P- | glm-flash | principal | integrado | ADR do fuso: banco em UTC, log em hora local |
-| T-020 ★ | G- | opus (high) | principal | integrado | Identidade do concurso: o pci_id que discorda vence o nome |
+| T-020 | G- | opus (high) | principal | integrado | Identidade do concurso: o pci_id que discorda vence o nome |
 | T-021 | M- | glm | principal | integrado | Cota da LLM com hora de reset nao e falha generica |
 | T-025 | P- | glm-flash | principal | integrado | Secao 8 do DIAGNOSTICO.md defasada desde a porta do MCP |
 
@@ -56,7 +56,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-011 | P+ | glm-flash (high) | principal | integrado | Docs: README, CLAUDE.md e roteiro de deploy |
-| T-019 | M- | glm | principal | backlog | O concurso filtrado pelo MCP que o Gran acha depois |
+| T-019 ★ | M- | glm | principal | backlog | O concurso filtrado pelo MCP que o Gran acha depois |
 | T-031 | P+ | glm-flash (high) | principal | integrado | As chaves por area que o loader descarta: o limite do freio e os dias de fonte parada |
 | T-032 | P+ | glm-flash (high) | principal | integrado | O dead-man do run_daily.sh marca o dia mesmo quando o aviso nao chega |
 
@@ -65,7 +65,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
 | T-012 | P- | glm-flash | principal | integrado | Deploy no notebook de producao |
-| T-030 | M- | glm | principal | backlog | O alerta de credencial e de cota tambem sai na rodada interrompida |
+| T-030 ★ | M- | glm | principal | backlog | O alerta de credencial e de cota tambem sai na rodada interrompida |
 | T-034 | M- | glm | principal | integrado | A regressao versionada do dead-man, no molde de teste de shell que o repo ja tem |
 
 ### Onda 5 — depois de T-031, T-034 (1 em paralelo)
@@ -78,20 +78,20 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-028 ★ | G- | opus (high) | principal | aprovado | A regra de nome e de fusao, escrita como tabela de decisao |
+| T-028 | G- | opus (high) | principal | integrado | A regra de nome e de fusao, escrita como tabela de decisao |
 
 ### Onda 7 — depois de T-020, T-026, T-028 (2 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-027 ★ | M+ | glm (high) | principal | backlog | Identidade e escrita na mesma transacao protegida |
+| T-027 | M+ | glm (high) | principal | backlog | Identidade e escrita na mesma transacao protegida |
 | T-035 | M+ | glm (high) | principal | backlog | O numero que distingue o orgao, invisivel para a heuristica de identidade |
 
 ### Onda 8 — depois de T-020, T-026, T-027, T-028 (1 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-029 ★ | P+ | glm-flash (high) | principal | backlog | Constante duplicada e caso acentuado no teste da ordem sem pci_id |
+| T-029 | P+ | glm-flash (high) | principal | backlog | Constante duplicada e caso acentuado no teste da ordem sem pci_id |
 
 ## Conflitos de arquivo
 
@@ -201,7 +201,7 @@ graph LR
   T032 --> T034
   T028 --> T035
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T031,T032,T033,T034 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T028,T031,T032,T033,T034 integrado
   classDef critico stroke-width:3px
-  class T020,T028,T027,T029 critico
+  class T015,T019,T030 critico
 ```
