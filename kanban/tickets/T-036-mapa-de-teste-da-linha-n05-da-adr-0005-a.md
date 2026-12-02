@@ -3,7 +3,7 @@ id: T-036
 titulo: Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado
 tipo: codigo
 nivel: P-
-status: aprovado
+status: integrado
 repo: principal
 spec: [SPEC-003, R-105]
 depende_de: [T-035, T-027, T-029]
@@ -11,14 +11,15 @@ toca: [docs/adr/0005-identidade-do-concurso.md, src/database/manager.py, tests/t
 recursos: []
 afinidade:
 retornos: 0
-atualizado: 2026-12-02T16:29-03:00
+atualizado: 2026-12-02T16:31-03:00
 branch: t/T-036-dois-textos-errados-o-mapa-de-teste-da-n
-executor: codex-terra
+executor: script
 executor_impl: glm-flash
 corpo_lancado: 556888a0bf73
 fora_do_toca: []
 ponta: 51352b1444a6e817659f34a5dddec89fdb929ae0
 executor_rev: codex-terra
+executor_int: script
 ---
 # T-036 · Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado
 
@@ -105,3 +106,5 @@ Nao ha decisao a tomar.
 - 2026-12-02 16:25 fazendo → entregue · implementador: ENTREGUE · relatório T-036-implementador-1.md · 9 min
 - 2026-12-02 16:25 entregue → revisando · revisor · codex-terra M- medium
 - 2026-12-02 16:29 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-036-revisor-1.md · 5 min
+- 2026-12-02 16:30 aprovado → integrando · integrador · script
+- 2026-12-02 16:31 integrando → integrado · integrador: INTEGRADO · relatório T-036-integrador-1.md · 2 min
