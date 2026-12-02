@@ -42,9 +42,16 @@ de esta spec existir: ele so era visivel para quem lesse as tres fontes juntas.
 
 | Area | `display_name` | Porta principal | Portas de reserva (08/08/2026) | Elegibilidade |
 | :-- | :-- | :-- | :-- | :-- |
-| `TI` | Tecnologia da Informacao | porta do MCP, 13 termos em `pci_mcp_cargos` | `pci_slugs` **removida** desde a onda do MCP (ADR-0001) | `filtro_salarial: ativo` |
-| `EDUCACAO` | Educacao | pagina do Gran de concursos de educacao | `pci_slugs`: 5 slugs, 220 orgaos | nenhuma chave |
-| `SOCIOLOGIA_ARTES` | Sociologia, Artes e Licenciaturas | pagina do Gran de concursos abertos | `pci_slugs`: 4 slugs, 56 orgaos | nenhuma chave |
+| `TI` | Tecnologia da Informacao | porta do MCP, 13 termos em `pci_mcp_cargos` (136 linhas) | `pci_slugs` **removida** desde a onda do MCP (ADR-0001); Gran, 113 linhas | `filtro_salarial: ativo` |
+| `EDUCACAO` | Educacao | `pci_slugs`, 5 slugs e 220 orgaos (**1063 linhas**) | Gran de concursos de educacao, 71 linhas | nenhuma chave |
+| `SOCIOLOGIA_ARTES` | Sociologia, Artes e Licenciaturas | `pci_slugs`, 4 slugs e 56 orgaos (**432 linhas**) | Gran de concursos abertos, **2 linhas** | nenhuma chave |
+
+**Corrigido em 02/12/2026, no mesmo dia em que esta spec nasceu.** A versao de manha dizia que a porta
+principal das duas areas nao TI era a pagina do Gran, lido do `.env.example`, onde o Gran e o campo `url`
+obrigatorio do alvo. **Medido na producao, e falso por volume:** em EDUCACAO o `pci_slugs` responde por 1063
+linhas contra 71 do Gran, e em SOCIOLOGIA_ARTES por 432 contra 2. O campo `url` ser obrigatorio na
+configuracao nao faz dele a porta que rende; quem rende nas duas areas e a porta de cargo do PCI. A licao e
+a de sempre: o `.env.example` diz o que e configuravel, nao o que acontece.
 
 De onde vem cada coluna, para nao confundir exemplo com producao: as **portas** e os `display_name` sao do
 `.env.example`, que e o exemplo versionado das tres areas; as **contagens de slug e de orgao** sao do
