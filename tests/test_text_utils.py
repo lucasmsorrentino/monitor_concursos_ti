@@ -151,6 +151,10 @@ class TestNumeroNoNome:
     def test_numero_de_dois_digitos_continua_discriminando(self):
         assert mesma_entidade("Concurso TRF 2", "Concurso TRF 10") is False
 
+    def test_numero_a_mais_de_um_lado_e_orgao_diferente(self):
+        assert mesma_entidade("Concurso TRF 123", "Concurso TRF 2 123") is False
+        assert mesma_entidade("Concurso TRF 2 Edital 01/2026", "Concurso TRF 2 Edital 02/2026") is False
+
     @pytest.mark.parametrize("a,b", [
         # Ja acertam hoje e nao podem regredir: o ordinal e a sigla colada tem
         # dois caracteres ou mais e sobrevivem ao filtro.
