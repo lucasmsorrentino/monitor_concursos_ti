@@ -124,8 +124,8 @@ pela costura publica `buscar_registro`, com as tres linhas de producao plantadas
 O veto do R-100 fica em `_relacao_de_orgao` (`src/database/manager.py`) e nao sai: e guarda de nao apagar linha,
 e so o dono decide tirar. Com esta regra, `mesma_entidade` passa a dizer que "Concurso TRF 2" e "Concurso TRF 6"
 sao orgaos diferentes, e o veto so continuava a ser alcancado porque a funcao consultava a heuristica antes de
-conferir os numeros: com a regra nova e a ordem antiga, os dezoito testes da L29 falham, todos com `Motivo: outro
-orgao` no log, onde hoje sai `numero distinto no nome`. Por isso **o veto e conferido antes da heuristica**, e a
+conferir os numeros: com a regra nova e a ordem antiga, dezenove testes da L29 falham, todos com `Motivo:
+outro orgao` no log, onde antes saia `numero distinto no nome`. Por isso **o veto e conferido antes da heuristica**, e a
 definicao do eixo 3 muda: o valor e **numero distinto** quando os dois nomes trazem numero isolado e os
 conjuntos diferem, seja qual for o resto do nome. E o que a SPEC-003 ja descrevia do veto («recusa fundir quando
 os dois nomes trazem numero isolado de 1 a 3 digitos e os conjuntos diferem»), e faz a guarda deixar de depender
