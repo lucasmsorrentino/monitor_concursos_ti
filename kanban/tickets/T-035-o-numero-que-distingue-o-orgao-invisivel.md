@@ -3,14 +3,23 @@ id: T-035
 titulo: O numero que distingue o orgao, invisivel para a heuristica de identidade
 tipo: bug
 nivel: M+
-status: backlog
+status: integrado
 repo: principal
 spec: [SPEC-003, R-105]
 depende_de: [T-028]
-toca: [src/utils/text.py, tests/test_text_utils.py, docs/adr/0005-identidade-do-concurso.md, CLAUDE.md]
+toca: [src/utils/text.py, tests/test_text_utils.py, docs/adr/0005-identidade-do-concurso.md, CLAUDE.md, src/database/manager.py]
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-02T00:20-03:00
+branch: t/T-035-o-numero-que-distingue-o-orgao-invisivel
+executor: script
+executor_impl: glm
+corpo_lancado: ad8917295fcc
+fora_do_toca: []
+ponta: 2481abdb1615aa9a1ffadeff7bb36110b63e6c5b
+executor_rev: codex-terra
+executor_int: script
 ---
 # T-035 · O numero que distingue o orgao, invisivel para a heuristica de identidade
 
@@ -104,6 +113,36 @@ Vermelhos no commit `test:`:
 - O indice de unicidade e a migracao.
 
 ## Notas do arquiteto
+**Criterio de parada da prova por mutacao, escrito ANTES do parecer (arquiteto, 02/12/2026).** O
+implementador mediu oito mutacoes, A a H. Este criterio existe para a prova terminar quando estiver feita, e
+nao quando o revisor parar de pedir:
+- **Cobertura exigida:** cada linha da tabela do numero na ADR, de N01 a N08, tem ao menos um teste que morre
+  sob uma mutacao que apaga a regra daquela linha, **ou** uma linha escrita dizendo por que aquela linha nao
+  tem mutante que a distinga. A N07 (sigla colada e nome por extenso, que nem separa nem junta) ja esta nesse
+  segundo caso por desenho.
+- **Mutante sobrevivente equivalente nao bloqueia, e ressalva.** Quando nenhuma entrada real distingue o
+  mutante do original, como o `return palavra[:-1]` que o implementador achou na mutacao C, isso se escreve e
+  segue. Exigir teste para entrada que nao existe e inventar requisito.
+- **O que bloqueia:** mutacao que apaga ou funde linha do banco e passa pela suite. Essa e a unica classe que
+  reprova sozinha, porque e dano que nao volta. As mutacoes G e H, nas guardas do `manager.py`, sao dessa
+  familia e por isso tem de continuar matando teste.
+- **Deixar de agir e ressalva, nao reprovacao:** mutacao que so muda motivo no log, ou texto de documento,
+  entra como ressalva com destino escrito.
+- **Teto:** se o parecer pedir mutacao nova que nao caiba em nenhum dos quatro itens acima, ela nao e deste
+  ticket. Escreva como pendencia e devolva para o arquiteto, que decide se vira ticket.
+
+**Desvio 1 aceito, e o `toca` corrigido depois da entrega (arquiteto, 02/12/2026).** O
+`src/database/manager.py` passou a constar no `toca`. O erro foi meu, na redacao deste ticket: dois aceites
+dele, «o veto do numero continua valendo e nao sai aqui» e «nenhum teste de identidade do ticket da migracao
+afrouxado», so sao verdadeiros ao mesmo tempo se o veto for conferido ANTES da heuristica, e o veto mora
+naquele arquivo. A alternativa seria trocar o motivo esperado nos 18 testes da L29, que este mesmo ticket
+veda. O implementador escolheu a opcao que nao afrouxa o ticket anterior, e avisou.
+**A licao, que vale para o proximo ticket:** aceite que manda «X continua funcionando» pede o arquivo onde X
+mora dentro do `toca`. Senao a unica saida honesta do implementador e sair do escopo.
+Isto resolve a questao de ESCOPO e nada mais. Se a troca de ordem esta certa, se a definicao nova do eixo 3
+na ADR ficou coerente com ela, e se as mutacoes G e H provam o que dizem, e julgamento do revisor: nao
+antecipo nenhum dos tres.
+
 
 **Por que M+ com a tabela primeiro:** a regra e curta, mas tem duas direcoes opostas e interage com a regra
 de «sobra legitima» do `mesma_entidade`, que hoje aceita sigla de UF e sigla de orgao como ruido. Enumerar
@@ -126,3 +165,12 @@ caracteres.
 
 **Nao versione a lista de nomes de producao.** O banco nao entra no repo. Rode a medida contra um caminho de
 banco passado por argumento, e leve para o repo so os nomes dos casos que viraram teste.
+
+## Histórico
+- 2026-12-01 23:19 backlog → pronto · liberado: defeito medido em producao: tres linhas (1259, 1318, 1405) sendo escritas na linha do orgao errado, calado. Prioridade sobre o resto do backlog.
+- 2026-12-01 23:19 pronto → fazendo · implementador · glm M+ high
+- 2026-12-02 00:10 fazendo → entregue · implementador: ENTREGUE · relatório T-035-implementador-1.md · 51 min · ticket mudou depois do prompt
+- 2026-12-02 00:10 entregue → revisando · revisor · codex-terra M+ high
+- 2026-12-02 00:17 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-035-revisor-1.md · 8 min
+- 2026-12-02 00:17 aprovado → integrando · integrador · script
+- 2026-12-02 00:20 integrando → integrado · integrador: INTEGRADO · relatório T-035-integrador-1.md · 2 min

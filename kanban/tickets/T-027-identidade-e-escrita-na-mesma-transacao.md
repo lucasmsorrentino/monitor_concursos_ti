@@ -6,7 +6,7 @@ nivel: M+
 status: backlog
 repo: principal
 spec: [SPEC-003, R-98]
-depende_de: [T-020, T-026, T-028]
+depende_de: [T-020, T-026, T-028, T-035]
 toca: [src/database/manager.py, tests/test_database_manager.py]
 recursos: []
 afinidade:
@@ -68,6 +68,11 @@ Oráculo: os ids, prazos e chaves escritos a mao no fixture.
 - **Criar o servico residente de Telegram.** Este ticket so deixa o banco pronto para quando ele existir.
 
 ## Notas do arquiteto
+**T-035 entrou no `depende_de` (arquiteto, 02/12/2026).** Nao e dependencia de conteudo: e disputa de
+arquivo. O T-035 passou a escrever `src/database/manager.py` (a ordem das duas guardas de
+`_relacao_de_orgao`), que e o arquivo central deste ticket. Os dois em paralelo dariam conflito no mesmo
+trecho. Quando o T-035 integrar, este anda sem mais nada.
+
 
 Por que M+: a regra e conhecida, mas sao varios caminhos de escrita no mesmo arquivo e o teste exige
 sincronizacao determinista entre duas conexoes, que e a parte que erra facil.

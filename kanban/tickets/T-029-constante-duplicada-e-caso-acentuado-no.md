@@ -53,9 +53,15 @@ ticket nao acrescenta comportamento.
 Oráculo: o proprio R-82 e o comportamento ja aprovado na branch da identidade. **Nao releia o esperado do
 codigo:** o valor esperado de cada passo e o que o R-82 manda.
 
-Nao ha teste novo que nasca vermelho, porque nao ha comportamento novo. A prova deste ticket e a **mutacao**
-descrita no aceite: o teste consertado falha sob ela, e o teste de hoje nao falha. Mostre as duas saidas, e a
-do teste de hoje sob a mesma mutacao, como contraprova.
+Nao ha teste que nasca vermelho, porque nao ha comportamento novo. A prova deste ticket e a **mutacao**, e e
+ela que ocupa o lugar do vermelho. As tres medidas, todas no relatorio:
+
+- `NULLIF(TRIM(pci_id), '')` aplicada **so** no fallback de nome de `buscar_registro`: o
+  `test_item_sem_pci_id_mantem_a_ordem_de_hoje` **consertado** tem de falhar. E a prova de que o passo por
+  nome passou a exercer o nome, e nao a entidade.
+- A mesma mutacao com o teste **de hoje**, sem o conserto: ele continua verde. E a contraprova, e e ela que
+  mostra que o conserto tem valor em vez de ser cosmetico.
+- Suite inteira sem mutacao nenhuma: verde, com a contagem antes e depois.
 
 ## Fora do escopo
 - Qualquer linha de `src/`. Este ticket nao toca codigo de producao.
