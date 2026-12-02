@@ -3,7 +3,7 @@ id: T-036
 titulo: Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado
 tipo: codigo
 nivel: P-
-status: backlog
+status: aprovado
 repo: principal
 spec: [SPEC-003, R-105]
 depende_de: [T-035, T-027, T-029]
@@ -11,6 +11,14 @@ toca: [docs/adr/0005-identidade-do-concurso.md, src/database/manager.py, tests/t
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-02T16:29-03:00
+branch: t/T-036-dois-textos-errados-o-mapa-de-teste-da-n
+executor: codex-terra
+executor_impl: glm-flash
+corpo_lancado: 556888a0bf73
+fora_do_toca: []
+ponta: 51352b1444a6e817659f34a5dddec89fdb929ae0
+executor_rev: codex-terra
 ---
 # T-036 · Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado
 
@@ -88,3 +96,12 @@ risco residual medido; isto e um fato errado escrito no documento que manda nos 
 
 **Por que P−:** uma linha, um arquivo, o teste certo ja nomeado nesta nota, e a verificacao e uma busca.
 Nao ha decisao a tomar.
+
+**Decisão do arquiteto (2026-12-02 16:17):** Conferido na base em 02/12/2026, antes de liberar, e os dois defeitos estao vivos. Medi, nao afirmei. (1) A grafia errada esta nas cinco linhas exatas que o aceite cita, e a grafia certa 'TRANSACAO JA ABERTA' nao aparece em lugar nenhum de src, tests ou docs. (2) O mapa de teste da N05 esta errado, e aqui esta a CAUSA, que o aceite nao dizia: a regra da N05 (descontar tipo generico) NAO mora no tokens_nome, mora no mesma_entidade, na linha 187 de src/utils/text.py, que faz 'da, db = ta - TIPOS_ORGAO, tb - TIPOS_ORGAO'. O tokens_nome devolve o tipo generico INTACTO: rodei a funcao e tokens_nome('Concurso TRF 2a Regiao') devolve ['trf', '2', 'regiao'], com 'regiao' presente, e 'regiao' in TIPOS_ORGAO e True. Por isso o test_ordinal_entra_pelo_valor, que afirma exatamente esse ['trf', '2', 'regiao'] e vive em TestTokensNome, prova o CONTRARIO do veredito da N05. ATENCAO ao conserto: nao troque o ponteiro por outro teste de TestTokensNome, porque nenhum deles pode provar a N05, por construcao. O teste que prova a N05 e da classe de mesma_entidade, e o candidato e o terceiro caso da N01 ('Concurso TRF 2' x 'Concurso TRF 2a Regiao' = mesmo orgao), que so da mesmo orgao porque o 'regiao' foi subtraido. Confira isso rodando, antes de escrever o ponteiro. Nao mexa em src/utils/text.py: o comportamento esta certo, so o ponteiro do documento esta errado.
+
+## Histórico
+- 2026-12-02 16:17 backlog → pronto · liberado: T-035, T-027 e T-029 integrados; os dois defeitos conferidos vivos na base
+- 2026-12-02 16:17 pronto → fazendo · implementador · glm-flash P-
+- 2026-12-02 16:25 fazendo → entregue · implementador: ENTREGUE · relatório T-036-implementador-1.md · 9 min
+- 2026-12-02 16:25 entregue → revisando · revisor · codex-terra M- medium
+- 2026-12-02 16:29 revisando → aprovado · revisor: APROVADO COM RESSALVAS · relatório T-036-revisor-1.md · 5 min

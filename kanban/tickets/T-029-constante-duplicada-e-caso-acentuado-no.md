@@ -3,7 +3,7 @@ id: T-029
 titulo: Constante duplicada e caso acentuado no teste da ordem sem pci_id
 tipo: codigo
 nivel: P+
-status: aprovado
+status: integrado
 repo: principal
 spec: [SPEC-003, R-82]
 depende_de: [T-020, T-026, T-028, T-027]
@@ -11,14 +11,15 @@ toca: [tests/test_database_manager.py]
 recursos: []
 afinidade:
 retornos: 0
-atualizado: 2026-12-02T16:14-03:00
+atualizado: 2026-12-02T16:16-03:00
 branch: t/T-029-constante-duplicada-e-caso-acentuado-no
-executor: codex-terra
+executor: script
 executor_impl: glm-flash
 corpo_lancado: c078c9f85681
 fora_do_toca: []
 ponta: 0028b387d2710abd4dbdc3e94b85854deb727c31
 executor_rev: codex-terra
+executor_int: script
 ---
 # T-029 · Constante duplicada e caso acentuado no teste da ordem sem pci_id
 
@@ -100,3 +101,5 @@ armadilha com dois casos conhecidos neste arquivo. Vale checagem automatica, nao
 - 2026-12-02 16:11 fazendo → entregue · implementador: ENTREGUE · relatório T-029-implementador-1.md · 14 min · ticket mudou depois do prompt
 - 2026-12-02 16:11 entregue → revisando · revisor · codex-terra M- medium
 - 2026-12-02 16:14 revisando → aprovado · revisor: APROVADO · relatório T-029-revisor-1.md · 4 min
+- 2026-12-02 16:14 aprovado → integrando · integrador · script
+- 2026-12-02 16:16 integrando → integrado · integrador: INTEGRADO · relatório T-029-integrador-1.md · 1 min

@@ -1,10 +1,10 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-12-02 16:14. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-02 16:29. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 36 tickets: 4 backlog, 1 aprovado, 31 integrado
+- 36 tickets: 3 backlog, 1 aprovado, 32 integrado
 - Caminho crítico restante (peso 6): T-015 → T-019 → T-030
 - Ondas: 11; paralelismo máximo: 17 tickets numa onda
 - Validação: 0 erro(s), 0 aviso(s)
@@ -96,13 +96,13 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-029 | P+ | glm-flash (high) | principal | aprovado | Constante duplicada e caso acentuado no teste da ordem sem pci_id |
+| T-029 | P+ | glm-flash (high) | principal | integrado | Constante duplicada e caso acentuado no teste da ordem sem pci_id |
 
 ### Onda 10 — depois de T-027, T-029, T-035 (1 em paralelo)
 
 | Ticket | Nível | Executor | Repo | Status | Título |
 |---|---|---|---|---|---|
-| T-036 | P- | glm-flash | principal | backlog | Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado |
+| T-036 | P- | glm-flash | principal | aprovado | Dois textos errados: o mapa de teste da N05 e a grafia do erro nomeado |
 
 ## Conflitos de arquivo
 
@@ -221,7 +221,7 @@ graph LR
   T027 --> T036
   T029 --> T036
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T027,T028,T031,T032,T033,T034,T035 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T027,T028,T029,T031,T032,T033,T034,T035 integrado
   classDef critico stroke-width:3px
   class T015,T019,T030 critico
 ```
