@@ -80,8 +80,7 @@ prioridade, a fase mais avancada e o que falta a linha casada, o nome e a
 chave finais entram no mesmo UPDATE, e o `Fundido` so vai para o log depois
 do commit, inclusive quando quem falha e o proprio commit. Nenhum outro
 caminho apaga linha.
-Escrita que, mesmo assim, bate na unicidade (uma linha gravada
-por outro escritor entre a busca e a escrita) e logada como
+Escrita que, mesmo assim, bate na unicidade e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
 que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
 O bot zera a lista no comeco de cada rodada. Nunca engolida.
@@ -89,6 +88,33 @@ O log nomeado sai para todo `sqlite3.IntegrityError`, que o SQLite levanta
 tambem por NOT NULL, CHECK e gatilho; a lista e mais estreita que o log: so
 entra a escrita que o proprio erro acusa como violacao de unicidade, porque
 o alerta fala de duplicidade de identidade.
+
+A decisao de identidade e a escrita que dela decorre acontecem na mesma
+transacao, e ela pede o cadeado de escrita ANTES da busca (`BEGIN IMMEDIATE`,
+R-98). Entre a busca e o UPDATE nao ha janela para outra conexao: quem chega
+nesse meio espera (ate `timeout`, 10 s) e so busca depois do commit, e a
+busca dela ve a chave que esta conexao gravou. Sem isso, a busca lia uma
+linha sem chave, outra conexao a rechaveava, e o UPDATE gravava pelo id ja
+escolhido pisando na chave que o outro acabou de por na linha. E garantia
+para o segundo escritor (servico residente do Telegram, varredura com
+thread, outro processo no mesmo arquivo); hoje ha um escritor so, por
+construcao. O cadeado e da conexao: conexao compartilhada entre threads nao
+e esse caso. A janela que produzia a colisao de identidade (linha gravada
+por outro escritor entre a busca e a escrita) fechou com ela; o log e a
+lista ficam como guarda.
+A transacao e sempre deste metodo. Se a conexao ja esta em transacao que
+ele nao abriu, ele recusa: loga `TRANSACAO AJA ABERTA`, com area, nome,
+`pci_id` e link, devolve 0 e nao grava nada; a transacao do chamador segue
+dele, com o trabalho pendente intacto. E que a API do `sqlite3` nao
+distingue a transacao deferred que ja pegou o cadeado de escrita da que nao
+pegou (`in_transaction` e True nas duas), e supor que a de fora protege
+deixava a busca correr sem o cadeado. Chamador que um dia precise de
+transacao propria em volta desta escrita resolve primeiro como o metodo vai
+reconhecer uma transacao protegida: hoje ele nao reconhece nenhuma.
+Quem espera o cadeado alem da espera falha com `BANCO BLOQUEADO` no log,
+com o nome, o `pci_id` e o link da linha que ficou sem gravar: bloqueio tem
+nome proprio e nao se confunde com falha de disco nem com colisao. Fica
+fora de `colisoes_de_identidade`, porque nao e duplicidade.
 
 Preservar o `id` importa: ele vai no `callback_data` dos botoes do Telegram,
 entao trocar de id invalida os botoes de mensagens ja enviadas.
@@ -117,6 +143,15 @@ _INDICE_IDENTIDADE = "idx_editais_identidade"
 # do Python 3.11, e o projeto suporta o 3.10. O SQLite nao traduz a mensagem.
 _MENSAGEM_DE_UNICIDADE = "UNIQUE constraint failed"
 
+# O que o SQLite diz quando outro escritor segura o banco por mais tempo do
+# que a conexao espera (`timeout`, 10 s). Chega em `sqlite3.OperationalError`,
+# que e tambem a classe de "attempt to write a readonly database" (disco com
+# problema) e de outros erros de execucao: por isso a assinatura esta na
+# mensagem, e nao na classe. Bloqueio tem nome proprio no log (R-98) e nao
+# entra em `colisoes_de_identidade`: nao e duplicidade, e o alerta do dia
+# fala de duplicidade (ADR-0005).
+_MENSAGENS_DE_BLOQUEIO = ("locked", "busy")
+
 # O criterio unico de nulidade do `pci_id`: nulo e so NULL ou ''. Qualquer
 # outro valor, mesmo so de espacos, e chave. Ele tem uma forma em Python
 # (`_pci_id_ou_none`) e uma em SQL (`_PCI_ID_SQL`), e o indice de unicidade
@@ -139,6 +174,16 @@ _PCI_ID_SQL = "NULLIF(pci_id, '')"
 _DESEMPATE = " ORDER BY id"
 
 
+# A decisao de identidade e a escrita que dela decorre acontecem numa
+# transacao so, e ela pede o cadeado de escrita ANTES da busca (SPEC-003,
+# R-98). `BEGIN` simples (deferred) nao serve: so pedia o cadeado na primeira
+# escrita, e a busca lia um estado que outra conexao podia trocar dali ate o
+# UPDATE, que gravava pelo id ja escolhido sem rever a chave que o outro
+# acabou de por na linha. IMMEDIATE pega o cadeado na abertura: o outro
+# escritor espera (ate `timeout`) e a busca desta conexao ve o que ela gravou.
+_BEGIN_PROTEGIDO = "BEGIN IMMEDIATE"
+
+
 def _pci_id_ou_none(valor: str | None) -> str | None:
     """`pci_id` nulo (None ou '') vira None; qualquer outro valor e chave.
 
@@ -147,6 +192,12 @@ def _pci_id_ou_none(valor: str | None) -> str | None:
     if valor is None or str(valor) == "":
         return None
     return valor
+
+
+def _e_bloqueio(erro: Exception) -> bool:
+    """O erro e de bloqueio: outro escritor segurava o banco alem da espera."""
+    mensagem = str(erro).lower()
+    return any(assinatura in mensagem for assinatura in _MENSAGENS_DE_BLOQUEIO)
 
 
 # A tabela de decisao do nome (ADR-0005, R-100), como dicionario de casos.
@@ -653,6 +704,15 @@ class DatabaseManager:
         exatamente a mesma regra. Preservar o `id` e obrigatorio: ele viaja no
         callback_data dos botoes do Telegram de mensagens ja enviadas.
 
+        Busca e escrita correm na mesma transacao, que pede o cadeado de
+        escrita antes da busca (R-98): outra conexao que escreva no mesmo
+        arquivo espera o commit, e a busca dela ja ve esta escrita. A
+        transacao e sempre deste metodo: se a conexao ja esta em transacao
+        que ele nao abriu, ele recusa em vez de supor que ela protege,
+        porque a API do `sqlite3` nao diz se ela ja tem o cadeado de
+        escrita. A busca que o chamador fez antes desta chamada nao vale
+        aqui dentro: a resolucao e refeita a cada chamada.
+
         O nome da linha casada segue a tabela de decisao da ADR-0005
         (:meth:`_decidir_nome`). Quando ela manda fundir, as linhas que
         disputam o nome novo somem na mesma transacao e a linha casada, que
@@ -673,12 +733,40 @@ class DatabaseManager:
                 acusa como violacao de unicidade (`UNIQUE constraint failed`):
                 outro `sqlite3.IntegrityError` (NOT NULL, CHECK, gatilho) sai
                 no log com o mesmo nome e fica fora da lista e do alerta.
+                Bloqueio do banco (outro escritor segurando o cadeado alem da
+                espera) sai no log como `BANCO BLOQUEADO` e fica fora da lista
+                e do alerta: nao e duplicidade. Conexao ja em transacao que
+                este metodo nao abriu sai no log como `TRANSACAO AJA ABERTA`,
+                devolve 0 sem gravar nada e sem desfazer a transacao do
+                chamador, e fica fora da lista e do alerta, pelo mesmo motivo.
+                Em todo erro da escrita a transacao que este metodo abriu e
+                devolvida ao banco, inclusive quando o erro nao e do SQLite.
         """
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
         # le como ausente, e o COALESCE do UPDATE apagaria o pci_id gravado.
         pci_id = _pci_id_ou_none(pci_id)
+        # Transacao que este metodo nao abriu: recusa antes de tocar na
+        # conexao, e sem desfazer o que e do chamador. A API do `sqlite3` nao
+        # distingue a transacao deferred que ja pegou o cadeado de escrita da
+        # que nao pegou (`in_transaction` e True nas duas), e a transacao e da
+        # conexao: nao se abre outra dentro. Supor que a de fora protege deixa
+        # a decisao de identidade correr sem o cadeado (R-98). Sem como saber,
+        # recusar e a unica resposta honesta. Nada de rollback aqui: o
+        # trabalho pendente da transacao e de quem a abriu.
+        if self.conn.in_transaction:
+            self.logger.error(
+                f"TRANSACAO AJA ABERTA na area {self.area}: nome={nome!r} "
+                f"pci_id={pci_id!r} link={link!r}. A conexao esta em transacao "
+                f"que este metodo nao abriu, e ele nao sabe se ela pediu o "
+                f"cadeado de escrita. O concurso NAO foi gravado nesta rodada."
+            )
+            return 0
         cursor = self.conn.cursor()
         try:
+            # O cadeado antes da busca: decisao e escrita na mesma transacao
+            # (R-98). A transacao e sempre deste metodo; a que vinha de fora
+            # foi recusada acima.
+            cursor.execute(_BEGIN_PROTEGIDO)
             existente = self.buscar_registro(
                 nome, link=link, url_indice=url_indice, pci_id=pci_id or ""
             )
@@ -774,8 +862,26 @@ class DatabaseManager:
             return 0
         except sqlite3.Error as e:
             self.conn.rollback()
-            self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
+            if _e_bloqueio(e):
+                # O preco da transacao protegida (R-98): quem chega enquanto
+                # outro escritor grava espera e, se o outro nao solta, falha.
+                # Nome proprio, para nao se confundir com falha de disco nem
+                # com colisao; e o concurso volta na proxima rodada.
+                self.logger.error(
+                    f"BANCO BLOQUEADO na area {self.area}: nome={nome!r} "
+                    f"pci_id={pci_id!r} link={link!r}. Outro escritor segurava o "
+                    f"banco. O concurso NAO foi gravado nesta rodada. ({e})"
+                )
+            else:
+                self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
             return 0
+        except BaseException:
+            # O cadeado de escrita e da conexao. Excecao que nao e do banco (um
+            # defeito na decisao, por exemplo) nao pode sair daqui com ele na
+            # mao: ficaria tomado ate a proxima escrita desta conexao, e todo
+            # outro escritor esperaria e falharia.
+            self.conn.rollback()
+            raise
 
     def zerar_colisoes_de_identidade(self) -> None:
         """Esvazia as colisoes acumuladas. O bot chama no comeco de cada rodada.
@@ -892,7 +998,11 @@ class DatabaseManager:
         """Marca o concurso com um dos tres estados validos.
 
         Returns:
-            bool: True se a linha foi atualizada, False se estado invalido ou id inexistente.
+            bool: True se a linha foi atualizada, False se estado invalido, id
+                inexistente ou erro de escrita. Bloqueio do banco (outro
+                escritor segurando o cadeado alem da espera) sai no log como
+                `BANCO BLOQUEADO`; nao ha decisao de identidade aqui, entao a
+                escrita nao pede o cadeado antes: pega-o no proprio UPDATE.
         """
         if estado not in _ESTADOS_VALIDOS:
             self.logger.error(f"Estado invalido: {estado!r} (validos: {_ESTADOS_VALIDOS})")
@@ -907,7 +1017,13 @@ class DatabaseManager:
             return cursor.rowcount > 0
         except sqlite3.Error as e:
             self.conn.rollback()
-            self.logger.error(f"Erro ao atualizar estado_usuario: {e}")
+            if _e_bloqueio(e):
+                self.logger.error(
+                    f"BANCO BLOQUEADO ao marcar id={id_} como {estado!r}: outro "
+                    f"escritor segurava o banco. O estado NAO foi gravado. ({e})"
+                )
+            else:
+                self.logger.error(f"Erro ao atualizar estado_usuario: {e}")
             return False
 
     def fechar_conexao(self):
