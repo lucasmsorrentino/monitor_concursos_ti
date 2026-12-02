@@ -2427,6 +2427,63 @@ class TestIdentidadeEEscritaNaMesmaTransacao:
             1, IFSP_SUBSTITUTO_PCI, "previsto",
         )
 
+    def test_transacao_aberta_pelo_chamador_e_recusada_sem_escrever_nada(self, db, caplog):
+        """A conexao chega em transacao que o metodo nao abriu: ele recusa.
+
+        `BEGIN` simples (deferred) e o caso que derrubou a protecao. A API do
+        `sqlite3` nao o distingue de um `BEGIN IMMEDIATE` (`in_transaction` e
+        True nos dois), e a transacao e da conexao: nao se abre outra dentro.
+        E a deferred so pede o cadeado de escrita na primeira escrita, depois
+        da busca. A decisao de identidade correria sem protecao, que e o
+        cenario do revisor com um `BEGIN` a mais: a busca le uma linha, outra
+        conexao pega o cadeado, e o UPDATE grava pelo id ja escolhido. Sem
+        como saber se a transacao de fora protege, o metodo recusa: devolve
+        0, nomeia o erro no log e nao grava nada. Os dois editais ficam como
+        estavam, lidos pela interface publica.
+
+        Recusar nao e desfazer: a transacao e do chamador, e ele quem a
+        fecha. O que ele gravou nela antes da chamada segue dele depois do
+        commit. Fora de transacao, a mesma escrita passa: a recusa e do estado
+        da conexao, nao do edital. Sem sincronizacao nenhuma, porque a recusa
+        nao depende de outra conexao.
+        """
+        db.atualizar_concurso(
+            IFSP_NOME, "previsto", LINK_IFSP_GRAN, url_indice=URL_INDICE_GRAN, fonte="gran",
+        )
+        assert _gravar_substituto(db, link="") == 1
+        assert _gravar_tecnico(db, link="") == 2
+
+        # A transacao e do chamador, e ja tem trabalho dele dentro.
+        db.conn.execute("BEGIN")
+        db.conn.execute("UPDATE editais SET status_hash = 'do chamador' WHERE id = 2")
+        escrita = dict(
+            status="novo", link=LINK_IFSP_GRAN, url_indice=URL_INDICE_GRAN,
+            data_fim_inscricao="2027-02-28", fonte="gran",
+        )
+        with caplog.at_level("ERROR", logger="DatabaseManager"):
+            id_ = db.atualizar_concurso(IFSP_NOME, **escrita)
+        db.conn.commit()
+
+        assert id_ == 0
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len(erros) == 1
+        assert erros[0].startswith("TRANSACAO AJA ABERTA na area TI: ")
+        assert f"nome={IFSP_NOME!r} pci_id=None link={LINK_IFSP_GRAN!r}" in erros[0]
+        assert db.colisoes_de_identidade == []
+
+        substituto = db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI)
+        assert (substituto["id"], substituto["status"], substituto["data_fim_inscricao"]) == (
+            1, "Professor substituto", IFSP_SUBSTITUTO_PRAZO,
+        )
+        tecnico = db.buscar_registro("", pci_id=IFSP_TECNICO_PCI)
+        assert (tecnico["id"], tecnico["data_fim_inscricao"], tecnico["status_hash"]) == (
+            2, IFSP_TECNICO_PRAZO, "do chamador",
+        )
+
+        assert db.atualizar_concurso(IFSP_NOME, **escrita) == 1
+        substituto = db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI)
+        assert (substituto["status"], substituto["data_fim_inscricao"]) == ("novo", "2027-02-28")
+
 
 @contextlib.contextmanager
 def _banco_segurado_por_outro_escritor(db_path, gerenciador):
