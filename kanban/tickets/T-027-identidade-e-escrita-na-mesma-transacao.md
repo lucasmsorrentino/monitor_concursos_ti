@@ -3,7 +3,7 @@ id: T-027
 titulo: Identidade e escrita na mesma transacao protegida
 tipo: codigo
 nivel: M+
-status: backlog
+status: fazendo
 repo: principal
 spec: [SPEC-003, R-98]
 depende_de: [T-020, T-026, T-028, T-035]
@@ -11,6 +11,11 @@ toca: [src/database/manager.py, tests/test_database_manager.py]
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-02T00:23-03:00
+branch: t/T-027-identidade-e-escrita-na-mesma-transacao
+executor: glm
+executor_impl: glm
+corpo_lancado: d65ec07b4b41
 ---
 # T-027 · Identidade e escrita na mesma transacao protegida
 
@@ -83,3 +88,7 @@ atrasaria um conserto que o Lucas precisa em producao agora por causa de um que 
 alcanca. A medida que sustenta isso esta no Contexto e na SPEC-003 R-98, com data.
 
 Depende do T-020 integrado, porque mexe nas mesmas funcoes e o T-020 e o dono delas.
+
+## Histórico
+- 2026-12-02 00:23 backlog → pronto · liberado: destravado pela integracao da regra do numero; o manager.py esta livre agora. Proxima peca da identidade: identidade e escrita na mesma transacao (R-98).
+- 2026-12-02 00:23 pronto → fazendo · implementador · glm M+ high
