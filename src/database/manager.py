@@ -139,6 +139,16 @@ _PCI_ID_SQL = "NULLIF(pci_id, '')"
 _DESEMPATE = " ORDER BY id"
 
 
+# A decisao de identidade e a escrita que dela decorre acontecem numa
+# transacao so, e ela pede o cadeado de escrita ANTES da busca (SPEC-003,
+# R-98). `BEGIN` simples (deferred) nao serve: so pedia o cadeado na primeira
+# escrita, e a busca lia um estado que outra conexao podia trocar dali ate o
+# UPDATE, que gravava pelo id ja escolhido sem rever a chave que o outro
+# acabou de por na linha. IMMEDIATE pega o cadeado na abertura: o outro
+# escritor espera (ate `timeout`) e a busca desta conexao ve o que ela gravou.
+_BEGIN_PROTEGIDO = "BEGIN IMMEDIATE"
+
+
 def _pci_id_ou_none(valor: str | None) -> str | None:
     """`pci_id` nulo (None ou '') vira None; qualquer outro valor e chave.
 
@@ -679,6 +689,11 @@ class DatabaseManager:
         pci_id = _pci_id_ou_none(pci_id)
         cursor = self.conn.cursor()
         try:
+            # O cadeado antes da busca: decisao e escrita na mesma transacao
+            # (R-98). Se a conexao ja esta em transacao, e ela que protege; a
+            # transacao e da conexao e nao se abre outra dentro.
+            if not self.conn.in_transaction:
+                cursor.execute(_BEGIN_PROTEGIDO)
             existente = self.buscar_registro(
                 nome, link=link, url_indice=url_indice, pci_id=pci_id or ""
             )
