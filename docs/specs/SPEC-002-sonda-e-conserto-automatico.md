@@ -1,6 +1,17 @@
 # SPEC-002 — Sonda barata de madrugada, e conserto automatico do que tem prova
 
-> **Estado:** proposta ao dono — 23/11/2026
+> **Estado:** ADIADA por decisao do dono em 02/12/2026. Proposta em 23/11/2026, nunca implementada: nenhum
+> ticket foi aberto para ela.
+> **Por que foi adiada:** o que esta spec entrega e capacidade nova, o sistema se vigiando e se consertando.
+> Nada esta quebrado hoje que ela fosse pegar, e o custo dela e energia de construcao, nao de operacao.
+> **O que ja cobre parte dela, e nasceu por outro caminho:** o dead-man do `scripts/run_daily.sh` marca o
+> dia e avisa quando a varredura nao conclui, com regressao versionada; e o alerta de credencial e de cota
+> nomeia a causa em vez de dizer so que falhou. Isso atende **em parte** o PED-05, o «percebe que quebrou».
+> Do PED-06, o conserto automatico por amostra, nao existe nada e nada esta planejado.
+> **Condicao que a reabre, escrita agora para nao ser decidida no calor de um incidente:** um incidente em
+> que o dead-man avise e a causa nao apareca no log em quinze minutos de leitura, **ou** dois incidentes do
+> mesmo tipo em trinta dias. Qualquer um dos dois significa que vigiar a mao parou de pagar, e ai esta spec
+> volta para a mesa com os numeros do incidente na mao.
 > **Decisao que a sustenta:** `docs/adr/0003-sonda-barata-separada-do-conserto.md`
 > **Itens do pedido que atende:** PED-05, PED-06
 > **Depende da SPEC-001:** a sonda de contrato vigia a porta do MCP, que nasce la.
@@ -10,9 +21,9 @@
 
 Pedido do Lucas no chat, em 23/11/2026:
 
-- **PED-05** — "queria tambem uma especificacao de self heal do sistema": o sistema percebe sozinho que
+- **PED-05** (fora do escopo desta fase, ver Estado acima) — "queria tambem uma especificacao de self heal do sistema": o sistema percebe sozinho que
   quebrou.
-- **PED-06** — "um cron de verificacao barata, talvez amostral, pra consertar o codigo automaticamente": a
+- **PED-06** (fora do escopo desta fase, ver Estado acima) — "um cron de verificacao barata, talvez amostral, pra consertar o codigo automaticamente": a
   verificacao e um cron, o custo e baixo, a cobertura e por amostra, e o conserto nao espera o dono.
 
 ## 1. Problema
