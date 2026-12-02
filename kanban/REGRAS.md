@@ -29,6 +29,10 @@
   `docs:`. Uma fatia por par.
 - IDs do quadro (`T-NNN`): so em relatorio da esteira e mensagem de merge. Nunca em codigo, docstring,
   comentario, README ou doc do repo.
+- **Nao toque a producao.** O notebook de producao e do dono: banco, `.env`, cron e log. Quem roda la e
+  ele, ou a sessao que ele pedir. Vale para `ssh`, `scp` e qualquer coisa que fale com a maquina, **mesmo so
+  para ler**, e mesmo com a chave a mao no shell. Precisa de dado de producao para medir? Escreva o pedido
+  no relatorio e pare: quem leva o dado para o worktree e o arquiteto.
 - **Nao faca `push`.** O trabalho fica em commit local, na branch do worktree. Quem mescla e o integrador
   da esteira, local; quem publica no `origin` e o Lucas. Isso vale para `git push`, `--set-upstream` e
   qualquer coisa que fale com o remoto alem de `git fetch`.
