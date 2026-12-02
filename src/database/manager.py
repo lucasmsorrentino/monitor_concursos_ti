@@ -117,6 +117,15 @@ _INDICE_IDENTIDADE = "idx_editais_identidade"
 # do Python 3.11, e o projeto suporta o 3.10. O SQLite nao traduz a mensagem.
 _MENSAGEM_DE_UNICIDADE = "UNIQUE constraint failed"
 
+# O que o SQLite diz quando outro escritor segura o banco por mais tempo do
+# que a conexao espera (`timeout`, 10 s). Chega em `sqlite3.OperationalError`,
+# que e tambem a classe de "attempt to write a readonly database" (disco com
+# problema) e de outros erros de execucao: por isso a assinatura esta na
+# mensagem, e nao na classe. Bloqueio tem nome proprio no log (R-98) e nao
+# entra em `colisoes_de_identidade`: nao e duplicidade, e o alerta do dia
+# fala de duplicidade (ADR-0005).
+_MENSAGENS_DE_BLOQUEIO = ("locked", "busy")
+
 # O criterio unico de nulidade do `pci_id`: nulo e so NULL ou ''. Qualquer
 # outro valor, mesmo so de espacos, e chave. Ele tem uma forma em Python
 # (`_pci_id_ou_none`) e uma em SQL (`_PCI_ID_SQL`), e o indice de unicidade
@@ -157,6 +166,12 @@ def _pci_id_ou_none(valor: str | None) -> str | None:
     if valor is None or str(valor) == "":
         return None
     return valor
+
+
+def _e_bloqueio(erro: Exception) -> bool:
+    """O erro e de bloqueio: outro escritor segurava o banco alem da espera."""
+    mensagem = str(erro).lower()
+    return any(assinatura in mensagem for assinatura in _MENSAGENS_DE_BLOQUEIO)
 
 
 # A tabela de decisao do nome (ADR-0005, R-100), como dicionario de casos.
@@ -789,7 +804,18 @@ class DatabaseManager:
             return 0
         except sqlite3.Error as e:
             self.conn.rollback()
-            self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
+            if _e_bloqueio(e):
+                # O preco da transacao protegida (R-98): quem chega enquanto
+                # outro escritor grava espera e, se o outro nao solta, falha.
+                # Nome proprio, para nao se confundir com falha de disco nem
+                # com colisao; e o concurso volta na proxima rodada.
+                self.logger.error(
+                    f"BANCO BLOQUEADO na area {self.area}: nome={nome!r} "
+                    f"pci_id={pci_id!r} link={link!r}. Outro escritor segurava o "
+                    f"banco. O concurso NAO foi gravado nesta rodada. ({e})"
+                )
+            else:
+                self.logger.error(f"Erro ao salvar dados no banco ({nome!r}): {e}")
             return 0
         except BaseException:
             # O cadeado de escrita e da conexao. Excecao que nao e do banco (um
@@ -929,7 +955,13 @@ class DatabaseManager:
             return cursor.rowcount > 0
         except sqlite3.Error as e:
             self.conn.rollback()
-            self.logger.error(f"Erro ao atualizar estado_usuario: {e}")
+            if _e_bloqueio(e):
+                self.logger.error(
+                    f"BANCO BLOQUEADO ao marcar id={id_} como {estado!r}: outro "
+                    f"escritor segurava o banco. O estado NAO foi gravado. ({e})"
+                )
+            else:
+                self.logger.error(f"Erro ao atualizar estado_usuario: {e}")
             return False
 
     def fechar_conexao(self):
