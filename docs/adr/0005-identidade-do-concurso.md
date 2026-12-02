@@ -6,6 +6,8 @@
 R-100 e R-105) e 4 itens 1 e 6
 **Emenda 01/12/2026:** secao "O numero no nome: a tabela de veredito", no fim da Identidade, e a ordem das guardas
 do eixo 3.
+**Emenda 02/12/2026:** o item da colisao de identidade que sobra, na Identidade: a janela entre a busca e a
+escrita fechou, e o que `atualizar_concurso` passa a recusar.
 
 ## Contexto
 
@@ -54,7 +56,19 @@ e nenhum fallback mais fraco pode dizer que e. Vale nos tres fallbacks.
   dentro de uma area). A regra nao muda nenhuma linha existente: e garantia para o futuro.
 - Escrita que, mesmo assim, bate na unicidade e logada como erro com nome proprio, `COLISAO DE IDENTIDADE`,
   com area, nome, `pci_id` e link. Nunca vira silencio (R-86). Com as regras acima, a busca resolve toda
-  colisao que enxerga; a que sobra e a linha gravada por outro escritor entre a busca e a escrita. O alerta
+  colisao que enxerga. A que sobrava era a linha gravada por outro escritor entre a busca e a escrita: a busca
+  lia uma linha sem chave, outra conexao a rechaveava, e o `UPDATE` gravava pelo `id` ja escolhido, pisando
+  na chave que o outro acabou de por. **Essa janela fechou** (R-98): a decisao de identidade e a escrita que
+  dela decorre correm na mesma transacao, que pede o cadeado de escrita (`BEGIN IMMEDIATE`) antes da busca.
+  Quem chega nesse meio espera o commit, e a busca dele ja ve a chave gravada; quem espera alem da espera
+  (10 s) falha com `BANCO BLOQUEADO` no log, fora da lista, porque bloqueio nao e duplicidade. Em troca,
+  `atualizar_concurso` **recusa a conexao que ja esta em transacao que ele nao abriu**: loga
+  `TRANSACAO AJA ABERTA` com area, nome, `pci_id` e link, devolve `0` e nao grava nada, sem desfazer a
+  transacao do chamador. A API do `sqlite3` do Python nao distingue a transacao que ja tem o cadeado de
+  escrita da que nao tem (`in_transaction` e `True` nas duas), e supor que a transacao de fora protege
+  reabria a mesma janela: sem como saber, recusar e a unica resposta honesta. Medido em 02/12/2026, o unico
+  chamador de producao e o `salvar` do `bot.py`, que nao abre transacao, e a recusa nao alcancou ninguem.
+  O log e a lista ficam como guarda: colisao que sobrar e defeito da decisao, nao de outro escritor. O alerta
   do dia para esse erro (R-97), a outra metade do requisito na SPEC-003, veio em entrega separada: no fim da
   rodada o `bot.py` le as colisoes que o banco acumulou e avisa no chat da area, uma vez por dia, com a
   contagem e ate cinco linhas por area, nome e `pci_id`.

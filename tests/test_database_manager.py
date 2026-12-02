@@ -963,10 +963,12 @@ class TestIdentidadePeloPciId:
     def test_colisao_irresolvivel_vira_erro_no_log_nao_silencio(self, db, caplog):
         """R-86: a escrita que bate na unicidade sai no log como erro nomeado.
 
-        A regra de identidade resolve toda colisao que ela consegue ver. A que
-        sobra e a linha que aparece entre a busca e a escrita: outro escritor
-        no mesmo arquivo. O gatilho abaixo faz esse papel, gravando o mesmo
-        edital imediatamente antes do INSERT.
+        A regra de identidade resolve toda colisao que ela consegue ver. A
+        janela do outro escritor entre a busca e a escrita fechou com a
+        transacao protegida (R-98); o que sobra e a linha que aparece mesmo
+        assim, e a guarda tem de continuar nomeando o erro. O gatilho abaixo
+        faz esse papel, gravando o mesmo edital imediatamente antes do
+        INSERT.
         """
         conn = sqlite3.connect(db.db_path)
         conn.execute(
@@ -2208,6 +2210,10 @@ class TestDesempateDasBuscas:
 # trace ve antes de bloquear). Sem protecao, B termina dentro da janela: e o
 # cenario do revisor, na ordem exata. Com ela, B para no cadeado e so busca
 # depois do commit de A. Os dois fins sao estados, e a ordem fecha nos dois.
+#
+# O caso da conexao que chega em transacao que o metodo nao abriu nao pede
+# segunda conexao nem sincronizacao: a recusa depende so do estado da conexao,
+# e o teste dela abre o BEGIN, chama e confere o resultado.
 
 _ESPERA_MAXIMA = 30.0  # teto de seguranca; nenhum teste depende de ele estourar
 

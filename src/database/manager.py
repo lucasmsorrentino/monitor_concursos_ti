@@ -102,6 +102,15 @@ construcao. O cadeado e da conexao: conexao compartilhada entre threads nao
 e esse caso. A janela que produzia a colisao de identidade (linha gravada
 por outro escritor entre a busca e a escrita) fechou com ela; o log e a
 lista ficam como guarda.
+A transacao e sempre deste metodo. Se a conexao ja esta em transacao que
+ele nao abriu, ele recusa: loga `TRANSACAO AJA ABERTA`, com area, nome,
+`pci_id` e link, devolve 0 e nao grava nada; a transacao do chamador segue
+dele, com o trabalho pendente intacto. E que a API do `sqlite3` nao
+distingue a transacao deferred que ja pegou o cadeado de escrita da que nao
+pegou (`in_transaction` e True nas duas), e supor que a de fora protege
+deixava a busca correr sem o cadeado. Chamador que um dia precise de
+transacao propria em volta desta escrita resolve primeiro como o metodo vai
+reconhecer uma transacao protegida: hoje ele nao reconhece nenhuma.
 Quem espera o cadeado alem da espera falha com `BANCO BLOQUEADO` no log,
 com o nome, o `pci_id` e o link da linha que ficou sem gravar: bloqueio tem
 nome proprio e nao se confunde com falha de disco nem com colisao. Fica
@@ -697,10 +706,12 @@ class DatabaseManager:
 
         Busca e escrita correm na mesma transacao, que pede o cadeado de
         escrita antes da busca (R-98): outra conexao que escreva no mesmo
-        arquivo espera o commit, e a busca dela ja ve esta escrita. Se a
-        conexao ja esta em transacao, e ela que protege. A busca que o
-        chamador fez antes desta chamada nao vale aqui dentro: a resolucao e
-        refeita a cada chamada.
+        arquivo espera o commit, e a busca dela ja ve esta escrita. A
+        transacao e sempre deste metodo: se a conexao ja esta em transacao
+        que ele nao abriu, ele recusa em vez de supor que ela protege,
+        porque a API do `sqlite3` nao diz se ela ja tem o cadeado de
+        escrita. A busca que o chamador fez antes desta chamada nao vale
+        aqui dentro: a resolucao e refeita a cada chamada.
 
         O nome da linha casada segue a tabela de decisao da ADR-0005
         (:meth:`_decidir_nome`). Quando ela manda fundir, as linhas que
@@ -724,7 +735,11 @@ class DatabaseManager:
                 no log com o mesmo nome e fica fora da lista e do alerta.
                 Bloqueio do banco (outro escritor segurando o cadeado alem da
                 espera) sai no log como `BANCO BLOQUEADO` e fica fora da lista
-                e do alerta: nao e duplicidade. Em todo erro a transacao e
+                e do alerta: nao e duplicidade. Conexao ja em transacao que
+                este metodo nao abriu sai no log como `TRANSACAO AJA ABERTA`,
+                devolve 0 sem gravar nada e sem desfazer a transacao do
+                chamador, e fica fora da lista e do alerta, pelo mesmo motivo.
+                Em todo erro da escrita a transacao que este metodo abriu e
                 devolvida ao banco, inclusive quando o erro nao e do SQLite.
         """
         # Vazio entra como NULL: gravar "" poria na linha um pci_id que a busca
