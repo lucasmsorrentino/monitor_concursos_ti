@@ -64,11 +64,23 @@ e outro edital, ainda que do mesmo orgao e com o mesmo nome. Item sem
 `pci_id` segue a ordem acima sem restricao. `pci_id` vazio conta como nulo em
 toda parte (busca, escrita, indice) e e gravado como NULL.
 
-Na troca de nome, o nome novo so vence quando nenhuma outra linha da area o
-ocupa (sem diferenca de caixa); havendo conflito, a linha mantem o nome atual
-e o conflito e logado como `COLISAO DE NOME`. Nenhum caminho funde ou apaga
-linha (SPEC-003, R-99): a regra de fusao espera a tabela de decisao do R-100
-na ADR-0005. Escrita que, mesmo assim, bate na unicidade (uma linha gravada
+Na troca de nome, a regra e a tabela de decisao da ADR-0005 (SPEC-003,
+R-100), executada por `_decidir_nome` sobre o dicionario de casos
+`_VEREDITO_DO_CONFLITO`. Quando nenhuma outra linha da area tem o nome novo
+(sem diferenca de caixa), ele vence e nada se funde. Quando ha linhas com
+ele, elas se fundem na linha casada so se sao o mesmo orgao (pela
+`mesma_entidade`, com o veto do numero: dois nomes com numeros isolados
+diferentes, como "TRF 2" e "TRF_6", nao fundem; o numero isolado sai da
+mesma normalizacao da entidade, `normalizar_nome`) e as chaves nao discordam
+nem da chave efetiva do item nem entre si; so entao o nome novo vence. Em
+qualquer outro caso nada se funde, a linha mantem o nome atual e o conflito
+e logado como `COLISAO DE NOME`, com o motivo. Invariante: o nome novo nunca fica ao lado de um conflito
+que nao foi fundido. A fusao (`_fundir_na_casada`) preserva a estrela pela
+prioridade, a fase mais avancada e o que falta a linha casada, o nome e a
+chave finais entram no mesmo UPDATE, e o `Fundido` so vai para o log depois
+do commit, inclusive quando quem falha e o proprio commit. Nenhum outro
+caminho apaga linha.
+Escrita que, mesmo assim, bate na unicidade (uma linha gravada
 por outro escritor entre a busca e a escrita) e logada como
 `COLISAO DE IDENTIDADE` (R-86) e entra em `colisoes_de_identidade`, a lista
 que o bot le no fim da rodada para levar a colisao ao alerta do dia (R-97).
@@ -84,10 +96,15 @@ entao trocar de id invalida os botoes de mensagens ja enviadas.
 import logging
 import os
 import sqlite3
+from dataclasses import dataclass
 
-from src.utils.text import mesma_entidade
+from src.utils.fases import fase_mais_avancada
+from src.utils.text import mesma_entidade, normalizar_nome
 
 _ESTADOS_VALIDOS = ("ativo", "ignorado", "seguindo")
+
+# Prioridade do estado do usuario numa fusao: a marca feita a mao vence.
+_PRIORIDADE_ESTADO = {"ativo": 0, "ignorado": 1, "seguindo": 2}
 
 # Unicidade da tabela editais desde o v7: (area, nome, COALESCE(pci_id, '')).
 _INDICE_IDENTIDADE = "idx_editais_identidade"
@@ -130,6 +147,93 @@ def _pci_id_ou_none(valor: str | None) -> str | None:
     if valor is None or str(valor) == "":
         return None
     return valor
+
+
+# A tabela de decisao do nome (ADR-0005, R-100), como dicionario de casos.
+#
+# Eixo 2: a chave de uma linha em conflito contra a chave efetiva do item (a
+# do item, ou, sem ela, a da linha casada), pelo criterio unico de nulidade.
+_NULAS, _IGUAIS, _SO_CONFLITO, _SO_ITEM, _DIFERENTES = (
+    "nulas", "iguais", "so_conflito", "so_item", "diferentes",
+)
+
+
+def _relacao_de_chaves(chave_efetiva: str | None, chave_conflito: str | None) -> str:
+    if chave_conflito is None:
+        return _NULAS if chave_efetiva is None else _SO_ITEM
+    if chave_efetiva is None:
+        return _SO_CONFLITO
+    return _IGUAIS if chave_conflito == chave_efetiva else _DIFERENTES
+
+
+# Eixo 3: o orgao do nome novo contra o do nome atual. `tokens_nome` descarta
+# toda palavra de menos de dois caracteres, entao o numero de um digito some e
+# "Concurso TRF 2" e "Concurso TRF 6" saem o mesmo orgao em `mesma_entidade`;
+# quando os DOIS nomes trazem numero isolado de 1 a 3 digitos e os numeros
+# discordam, o caso e duvidoso e nao funde (a guarda fica aqui, e nao em
+# `mesma_entidade`, que tambem decide o casamento de identidade).
+_MESMO_ORGAO, _NUMERO_NO_NOME, _OUTRO_ORGAO_NO_NOME = (
+    "mesmo_orgao", "numero_distinto", "outro_orgao",
+)
+
+def _numeros_isolados(nome: str) -> frozenset[int]:
+    """Os numeros isolados de 1 a 3 digitos do nome, pelo valor ("02" e 2).
+
+    Pela mesma normalizacao da decisao de entidade (`normalizar_nome`), para a
+    guarda e a heuristica nunca discordarem sobre quais sao as palavras: todo
+    separador vira espaco, entao "TRF 2", "TRF_2", "TRF-2" e "01/2026" contam,
+    e "TRF2", "2a" e o ano "2026" nao.
+    """
+    return frozenset(
+        int(palavra) for palavra in normalizar_nome(nome).split()
+        if palavra.isdigit() and len(palavra) <= 3
+    )
+
+
+def _relacao_de_orgao(nome_novo: str, nome_atual: str) -> str:
+    if not mesma_entidade(nome_novo, nome_atual):
+        return _OUTRO_ORGAO_NO_NOME
+    numeros_novo = _numeros_isolados(nome_novo)
+    numeros_atual = _numeros_isolados(nome_atual)
+    if numeros_novo and numeros_atual and numeros_novo != numeros_atual:
+        return _NUMERO_NO_NOME
+    return _MESMO_ORGAO
+
+
+_OUTRO_ORGAO = "outro orgao"
+_OUTRO_EDITAL = "outro edital do mesmo orgao"
+_EDITAIS_DISTINTOS = "as linhas em conflito sao editais distintos entre si"
+_NUMERO_DISTINTO = "numero distinto no nome"
+
+# Eixo 2 x eixo 3 -> veredito de UMA linha em conflito: None funde; um texto
+# e o motivo de manter o nome atual. Sem caso padrao: um par que nao esteja
+# aqui e um estado que a tabela nao previu, e levanta.
+_VEREDITO_DO_CONFLITO = {
+    (_NULAS, _MESMO_ORGAO): None,
+    (_IGUAIS, _MESMO_ORGAO): None,
+    (_SO_CONFLITO, _MESMO_ORGAO): None,
+    (_SO_ITEM, _MESMO_ORGAO): None,
+    (_DIFERENTES, _MESMO_ORGAO): _OUTRO_EDITAL,
+    (_NULAS, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_IGUAIS, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_SO_CONFLITO, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_SO_ITEM, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_DIFERENTES, _NUMERO_NO_NOME): _NUMERO_DISTINTO,
+    (_NULAS, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_IGUAIS, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_SO_CONFLITO, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_SO_ITEM, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+    (_DIFERENTES, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
+}
+
+
+@dataclass(frozen=True)
+class _DecisaoDeNome:
+    """O que a tabela manda para a linha casada."""
+
+    nome: str
+    fundir: tuple[dict, ...] = ()
+    chave_herdada: str | None = None
 
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -300,9 +404,9 @@ class DatabaseManager:
         # COALESCE: em SQLite NULL nao colide com NULL numa chave unica. Sem ele
         # duas linhas do Gran com o mesmo nome passariam, e nascia uma
         # duplicata nova. O indice e o que barra essa duplicata; o
-        # _resolver_nome_sem_colisao nao funde nem apaga linha: ele so evita
-        # dar a uma linha um nome que outra ja ocupa, e as duas linhas ficam
-        # como estao. `COALESCE(pci_id, '')` e o criterio de nulidade de
+        # _decidir_nome so da a uma linha um nome que outra ja ocupa quando
+        # funde a outra nela (tabela da ADR-0005), e o UPDATE que grava esse
+        # nome vem depois do DELETE. `COALESCE(pci_id, '')` e o criterio de nulidade de
         # `_PCI_ID_SQL` visto pelo indice: so NULL e '' sao ausencia de chave
         # (sem TRIM: "296538 " e outra chave, como e na busca).
         cursor.execute(
@@ -547,6 +651,11 @@ class DatabaseManager:
         exatamente a mesma regra. Preservar o `id` e obrigatorio: ele viaja no
         callback_data dos botoes do Telegram de mensagens ja enviadas.
 
+        O nome da linha casada segue a tabela de decisao da ADR-0005
+        (:meth:`_decidir_nome`). Quando ela manda fundir, as linhas que
+        disputam o nome novo somem na mesma transacao e a linha casada, que
+        sempre sobrevive, fica com a estrela, a fase e o que lhe faltava delas.
+
         Os campos do v6 (`uf` a `salario_teto`, `elegibilidade`, `motivo_filtro`)
         sao opcionais: quem nao conhece o valor passa `None` e nao apaga o que
         ja esta gravado. `elegibilidade` e `motivo_filtro` seguem a mesma regra
@@ -574,9 +683,17 @@ class DatabaseManager:
 
             if existente:
                 id_ = existente["id"]
-                nome_final = self._resolver_nome_sem_colisao(
-                    cursor, id_, existente["nome"], nome
-                )
+                decisao = self._decidir_nome(cursor, existente, nome, pci_id)
+                estado_preservado = None
+                if decisao.fundir:
+                    estado_preservado = self._fundir_na_casada(
+                        cursor, existente, decisao.fundir
+                    )
+                # Nome final e chave final no MESMO UPDATE: com a chave antes
+                # do nome (ou o contrario), o estado intermediario pode bater
+                # no indice de unicidade.
+                nome_final = decisao.nome
+                chave_final = pci_id or decisao.chave_herdada
                 # COALESCE em todo campo opcional: uma fonte que nao conhece o
                 # prazo (PCI de concurso so previsto) nao pode apagar o prazo
                 # que a outra ja tinha descoberto.
@@ -604,10 +721,17 @@ class DatabaseManager:
                      WHERE id = ?
                     """,
                     (nome_final, status, link, status_hash, data_fim_inscricao,
-                     fase, fonte, pci_id, uf, regiao, esfera, cargos_total,
+                     fase, fonte, chave_final, uf, regiao, esfera, cargos_total,
                      salario_teto, elegibilidade, motivo_filtro, id_),
                 )
                 self.conn.commit()
+                # So depois do commit: uma escrita revertida nao pode deixar no
+                # log o anuncio de uma fusao que nao aconteceu.
+                for linha in decisao.fundir:
+                    self.logger.info(
+                        f"Fundido id={linha['id']} ({linha['nome']!r}) em id={id_}; "
+                        f"estado preservado: {estado_preservado}."
+                    )
                 return id_
 
             cursor.execute(
@@ -660,46 +784,107 @@ class DatabaseManager:
         """
         self.colisoes_de_identidade.clear()
 
-    def _resolver_nome_sem_colisao(
+    def _decidir_nome(
         self,
         cursor: sqlite3.Cursor,
-        id_existente: int,
-        nome_atual: str,
+        casada: dict,
         nome_novo: str,
-    ) -> str:
-        """Decide o `nome` da linha casada, sem fundir nem apagar linha nenhuma.
+        pci_id_item: str | None,
+    ) -> _DecisaoDeNome:
+        """Executa a tabela de decisao do nome da ADR-0005 (R-100).
 
-        Conservadora de proposito (SPEC-003, R-99): o nome novo so vence quando
-        nenhuma outra linha da area o ocupa, sem diferenca de caixa. Havendo
-        qualquer conflito, a linha fica com o nome atual e o conflito vai para
-        o log, seja a outra linha o mesmo orgao, outro edital do mesmo orgao ou
-        outro orgao. Decidir entre esses casos (fundir, herdar chave, trocar o
-        nome) exige a tabela de decisao do R-100, que ainda nao existe: sem
-        ela, cada guarda acrescentada aqui errou um caso diferente.
-
-        O custo e conhecido: duplicata legada do mesmo orgao continua no banco,
-        que e o estado de producao desde 15/09/2026, a ultima fusao do log.
-
-        Returns:
-            O nome final da linha.
+        Nao escreve nada: devolve o nome final da linha casada, as linhas que
+        se fundem nela e a chave que ela herda. Uma linha em conflito funde
+        quando `_VEREDITO_DO_CONFLITO` diz que funde; o nome novo so vence
+        quando TODAS fundem e, junto com a chave efetiva do item, elas tem no
+        maximo uma chave. Senao nada funde, o nome atual fica e o conflito vai
+        para o log como `COLISAO DE NOME`. Nao ha fusao parcial.
         """
+        nome_atual = casada["nome"]
         if not nome_novo or nome_novo == nome_atual:
-            return nome_atual
+            return _DecisaoDeNome(nome_atual)
 
-        conflito = cursor.execute(
-            "SELECT id, nome FROM editais"
-            " WHERE area = ? AND nome = ? COLLATE NOCASE AND id != ?" + _DESEMPATE,
-            (self.area, nome_novo, id_existente),
-        ).fetchone()
-        if conflito is None:
-            return nome_novo
+        conflitos = [
+            dict(row) for row in cursor.execute(
+                "SELECT * FROM editais"
+                " WHERE area = ? AND nome = ? COLLATE NOCASE AND id != ?" + _DESEMPATE,
+                (self.area, nome_novo, casada["id"]),
+            ).fetchall()
+        ]
+        if not conflitos:
+            return _DecisaoDeNome(nome_novo)
 
+        chave_efetiva = _pci_id_ou_none(pci_id_item) or _pci_id_ou_none(casada["pci_id"])
+        orgao = _relacao_de_orgao(nome_novo, nome_atual)
+        motivos = [
+            _VEREDITO_DO_CONFLITO[
+                (_relacao_de_chaves(chave_efetiva, _pci_id_ou_none(c["pci_id"])), orgao)
+            ]
+            for c in conflitos
+        ]
+        motivo = next((m for m in motivos if m is not None), None)
+        chaves = {_pci_id_ou_none(c["pci_id"]) for c in conflitos} | {chave_efetiva}
+        chaves.discard(None)
+        if motivo is None and len(chaves) > 1:
+            motivo = _EDITAIS_DISTINTOS
+
+        if motivo is None:
+            herdada = None if chave_efetiva else next(iter(chaves), None)
+            return _DecisaoDeNome(nome_novo, fundir=tuple(conflitos), chave_herdada=herdada)
+
+        ocupantes = ", ".join(f"id={c['id']} ({c['nome']!r})" for c in conflitos)
         self.logger.warning(
             f"COLISAO DE NOME na area {self.area}: {nome_novo!r} ja e o nome de "
-            f"id={conflito['id']} ({conflito['nome']!r}); mantendo {nome_atual!r} "
-            f"em id={id_existente}. Nenhuma linha foi fundida."
+            f"{ocupantes}; mantendo {nome_atual!r} em id={casada['id']}. "
+            f"Motivo: {motivo}. Nenhuma linha foi fundida."
         )
-        return nome_atual
+        return _DecisaoDeNome(nome_atual)
+
+    def _fundir_na_casada(
+        self, cursor: sqlite3.Cursor, casada: dict, fundidas: tuple[dict, ...]
+    ) -> str:
+        """Apaga as linhas fundidas e leva para a casada o que elas preservam.
+
+        Roda na transacao da escrita, antes do UPDATE que grava nome e chave
+        finais. O `pci_id` nao e escrito aqui: ele vai junto com o nome. Nao
+        loga: quem anuncia a fusao e a escrita, depois do commit. Devolve o
+        `estado_usuario` preservado, para esse anuncio.
+        Preserva (ADR-0005): o `estado_usuario` de maior prioridade entre todas
+        as linhas, a fase mais avancada, e prazo, link e fonte da casada ou,
+        quando ela nao tem, da primeira fundida que tem, em ordem de id.
+        """
+        linhas = (casada,) + fundidas
+        estado = max(
+            (linha["estado_usuario"] or "ativo" for linha in linhas),
+            key=lambda e: _PRIORIDADE_ESTADO.get(e, 0),
+        )
+        fase = casada["fase"]
+        for linha in fundidas:
+            fase = fase_mais_avancada(fase, linha["fase"])
+
+        def completar(campo: str):
+            for linha in linhas:
+                if linha[campo] not in (None, ""):
+                    return linha[campo]
+            return casada[campo]
+
+        cursor.executemany(
+            "DELETE FROM editais WHERE id = ?", [(linha["id"],) for linha in fundidas]
+        )
+        cursor.execute(
+            """
+            UPDATE editais
+               SET estado_usuario = ?,
+                   fase = ?,
+                   data_fim_inscricao = ?,
+                   link = ?,
+                   fonte = ?
+             WHERE id = ?
+            """,
+            (estado, fase, completar("data_fim_inscricao"), completar("link"),
+             completar("fonte"), casada["id"]),
+        )
+        return estado
 
     def atualizar_estado_usuario(self, id_: int, estado: str) -> bool:
         """Marca o concurso com um dos tres estados validos.

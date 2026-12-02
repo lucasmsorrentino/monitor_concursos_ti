@@ -1,4 +1,5 @@
 """Testes para src/database/manager.py — persistencia SQLite com PK (area, nome)."""
+import itertools
 import logging
 import sqlite3
 
@@ -737,16 +738,30 @@ class TestIdentidadePeloPciId:
         assert registro["pci_id"] == IFSP_TECNICO_PCI
 
     def test_item_sem_pci_id_mantem_a_ordem_de_hoje(self, db):
-        """R-82: Gran e portas de HTML casam por link, nome e entidade como antes."""
-        id_ = _gravar_substituto(db)
+        """R-82: Gran e portas de HTML casam por link, nome e entidade como antes.
+
+        O nome gravado e ASCII de proposito: o COLLATE NOCASE do SQLite so
+        dobra ASCII, e um nome acentuado em maiusculas nao casaria pelo passo
+        do nome, so pelo da entidade.
+
+        Cada passo tem um competidor que so ele separa. "IFSP" (outro edital,
+        id menor) e o mesmo orgao: se a busca por nome nao achasse "ifsp - sp"
+        pelo passo do nome, a entidade devolveria o competidor, que e o mais
+        antigo. E "Concurso IFSP", que nao e o nome de ninguem, so casa pela
+        entidade, e ela devolve o mais antigo do orgao.
+        """
+        id_competidor = _gravar_tecnico(db, nome="IFSP")
+        id_ = _gravar_substituto(db, nome="IFSP - SP")
+        assert id_competidor < id_
 
         por_link = db.buscar_registro(
             "Concurso IFSP", link=IFSP_SUBSTITUTO_LINK, url_indice=URL_INDICE_PCI
         )
-        por_nome = db.buscar_registro(IFSP_NOME.upper())
-        por_entidade = db.buscar_registro(IFSP_NOME_SEM_UF)
+        por_nome = db.buscar_registro("ifsp - sp")
+        por_entidade = db.buscar_registro("Concurso IFSP")
 
-        assert por_link["id"] == por_nome["id"] == por_entidade["id"] == id_
+        assert por_link["id"] == por_nome["id"] == id_
+        assert por_entidade["id"] == id_competidor
 
     def test_dois_editais_do_mesmo_orgao_viram_duas_linhas(self, db):
         """R-83: o segundo edital entra; nao vira INSERT que bate na unicidade."""
@@ -793,7 +808,8 @@ class TestIdentidadePeloPciId:
         O tecnico entra com o nome sem UF e depois volta com o nome exato do
         substituto. Os nomes sao a mesma entidade, mas os pci_id discordam:
         fundir apagaria a linha (e a estrela) do substituto. E o nome esta
-        ocupado, entao o tecnico fica com o nome que ja tinha (R-99).
+        ocupado por outro edital, entao o tecnico fica com o nome que ja tinha
+        (linha L07 da tabela da ADR-0005).
         """
         id_substituto = _gravar_substituto(db)
         db.atualizar_estado_usuario(id_substituto, "seguindo")
@@ -979,7 +995,8 @@ class TestIdentidadePeloPciId:
         Duas grafias do Gran do mesmo orgao. A atualizacao pelo link disputa o
         nome "IFSP" e a escrita final falha (o gatilho faz o papel da colisao
         que o codigo nao previu). O erro sai nomeado e o banco continua com as
-        duas linhas como estavam.
+        duas linhas como estavam. E o log nao anuncia a fusao que o rollback
+        desfez: `Fundido` so sai depois do commit.
         """
         link_gran = "https://blog.grancursosonline.com.br/concurso-ifsp/"
         url_gran = "https://blog.grancursosonline.com.br/concursos-ti/"
@@ -1000,12 +1017,14 @@ class TestIdentidadePeloPciId:
         conn.commit()
         conn.close()
 
-        with caplog.at_level("ERROR", logger="DatabaseManager"):
+        with caplog.at_level("INFO", logger="DatabaseManager"):
             id_ = db.atualizar_concurso("IFSP", "novo", link_gran, url_indice=url_gran)
 
         assert id_ == 0
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert any("colisao de identidade" in m.lower() for m in erros)
+        anuncios = [r.getMessage() for r in caplog.records if "Fundido" in r.getMessage()]
+        assert anuncios == [], f"fusao revertida anunciada no log: {anuncios}"
         assert db.contar_por_fonte("gran") == 2
         casada = db.buscar_registro("", link=link_gran, url_indice=url_gran)
         assert (casada["id"], casada["nome"], casada["status"]) == (1, "IFSP - SP", "casada")
@@ -1067,13 +1086,15 @@ class TestIdentidadePeloPciId:
 
 
 # ---------------------------------------------------------------------------
-# R-99: o nome novo so vence quando ninguem o ocupa, e nada se funde
+# O nome da linha casada: os casos em que o nome atual fica
 # ---------------------------------------------------------------------------
 #
-# Oraculo: SPEC-003, R-99. Enquanto a regra de nome nao for escrita como
-# tabela (R-100), havendo QUALQUER outra linha da area com o nome novo (sem
-# diferenca de caixa), a linha casada mantem o nome atual e o conflito vai
-# para o log. Nenhuma linha e fundida nem apagada.
+# Oraculo: a tabela de decisao da ADR-0005 (R-100), que substituiu o R-99.
+# Os testes desta classe nasceram com o R-99 e afirmam o lado conservador da
+# tabela: quando a linha em conflito e outro orgao ou outro edital (chaves que
+# discordam), a linha casada mantem o nome atual, o conflito vai para o log e
+# nenhuma linha some. Os estados em que a tabela funde estao na
+# TestTabelaDeNome, linha a linha.
 
 URL_INDICE_GRAN = "https://blog.grancursosonline.com.br/concursos-ti/"
 LINK_GRAN_A = "https://blog.grancursosonline.com.br/concurso-ifsp-a/"
@@ -1117,7 +1138,7 @@ def _avisos_de_colisao(caplog, *nomes):
 
 
 class TestNomeConservador:
-    """R-99: o nome so muda quando nenhuma outra linha da area o ocupa."""
+    """O nome novo vence quando ninguem o ocupa, e nao vence de outro edital ou orgao."""
 
     def test_nome_novo_vence_quando_ninguem_ocupa(self, db):
         """O unico caminho em que o nome muda: o nome novo esta livre na area."""
@@ -1144,15 +1165,15 @@ class TestNomeConservador:
         ids=["mesmo_orgao", "outro_orgao"],
     )
     def test_nome_em_conflito_mantem_o_nome_atual_e_loga(self, db, caplog, nome_do_conflito):
-        """Mesmo orgao ou outro, o resultado e o mesmo: o nome atual fica.
+        """Outro edital do mesmo orgao ou outro orgao: o nome atual fica.
 
-        A linha 1 e casada pelo link e chega com o nome da linha 2. Sem a
-        tabela de decisao do nome, saber se a linha 2 e o mesmo orgao nao
-        autoriza nada: ela continua no banco, com o nome e o status dela.
+        A linha 1 e casada pelo link e chega com o nome da linha 2. As chaves
+        das duas discordam, entao a linha 2 e outro edital (tabela da ADR-0005,
+        L07 e L12): ela continua no banco, com o nome e o status dela.
         """
         _plantar(db.db_path, [
-            (1, "IFSP - SP", "casada", LINK_GRAN_A, "gran", None),
-            (2, nome_do_conflito, "conflito", LINK_GRAN_C, "gran", None),
+            (1, "IFSP - SP", "casada", LINK_GRAN_A, "pci_mcp", IFSP_TECNICO_PCI),
+            (2, nome_do_conflito, "conflito", LINK_GRAN_C, "pci_mcp", IFSP_SUBSTITUTO_PCI),
         ])
 
         with caplog.at_level("WARNING", logger="DatabaseManager"):
@@ -1170,10 +1191,14 @@ class TestNomeConservador:
         assert _avisos_de_colisao(caplog, nome_do_conflito, "IFSP - SP")
 
     def test_nome_em_conflito_so_de_caixa_tambem_mantem_o_nome_atual(self, db):
-        """COLLATE NOCASE: "ifsp" ocupa o nome "IFSP"."""
+        """COLLATE NOCASE: "ifsp" ocupa o nome "IFSP".
+
+        As chaves discordam (outro edital, linha L07 da tabela): so a caixa
+        separa os dois nomes, e isso nao basta para o nome novo vencer.
+        """
         _plantar(db.db_path, [
-            (1, "IFSP - SP", "casada", LINK_GRAN_A, "gran", None),
-            (2, "ifsp", "conflito", LINK_GRAN_C, "gran", None),
+            (1, "IFSP - SP", "casada", LINK_GRAN_A, "pci_mcp", IFSP_TECNICO_PCI),
+            (2, "ifsp", "conflito", LINK_GRAN_C, "pci_mcp", IFSP_SUBSTITUTO_PCI),
         ])
 
         assert db.atualizar_concurso("IFSP", "novo", LINK_GRAN_A, url_indice=URL_INDICE_GRAN) == 1
@@ -1183,28 +1208,12 @@ class TestNomeConservador:
         assert db.buscar_registro("IFSP")["id"] == 2
 
     # Cada cenario: linhas plantadas e a atualizacao (nome, link, pci_id).
+    # Os quatro cenarios de grafias do mesmo orgao sem chave discordante que
+    # o R-99 tambem mantinha separados (duas e tres grafias sem chave, casada
+    # com chave e grafia sem, casada sem chave e grafia com) sao, pela tabela
+    # da ADR-0005, as linhas L03, L13, L06 e L05: fundem, e estao provados na
+    # TestTabelaDeNome com o resultado que a tabela manda.
     CENARIOS_SEM_FUSAO = {
-        "duas_grafias_sem_chave": (
-            [(1, "IFSP - SP", "a", LINK_GRAN_A, "gran", None),
-             (2, "IFSP", "b", LINK_GRAN_C, "gran", None)],
-            ("IFSP", LINK_GRAN_A, None),
-        ),
-        "tres_grafias_sem_chave": (
-            [(1, "IFSP - SP", "a", LINK_GRAN_A, "gran", None),
-             (2, "ifsp", "b", LINK_GRAN_C, "gran", None),
-             (3, "IFSP", "c", LINK_GRAN_D, "gran", None)],
-            ("IFSP", LINK_GRAN_A, None),
-        ),
-        "casada_com_chave_e_grafia_sem_chave": (
-            [(1, "IFSP - SP", "a", LINK_GRAN_A, "pci_mcp", IFSP_TECNICO_PCI),
-             (2, "IFSP", "b", LINK_GRAN_C, "gran", None)],
-            ("IFSP", LINK_GRAN_A, None),
-        ),
-        "casada_sem_chave_e_grafia_com_chave": (
-            [(1, "IFSP - SP", "a", LINK_GRAN_A, "gran", None),
-             (2, "IFSP", "b", LINK_GRAN_C, "pci_mcp", IFSP_TECNICO_PCI)],
-            ("IFSP", LINK_GRAN_A, None),
-        ),
         "rechave_com_nome_de_outro_edital": (
             [(1, "IFSP - SP", "a", LINK_GRAN_A, "gran", None),
              (2, "IFSP", "b", LINK_GRAN_C, "pci_mcp", IFSP_SUBSTITUTO_PCI)],
@@ -1266,6 +1275,686 @@ class TestNomeConservador:
         assert (ifsp["id"], ifsp["nome"], ifsp["status"]) == (1, "IFSP - SP", "A depois")
         tjpr = db.buscar_registro("TJPR")
         assert (tjpr["id"], tjpr["nome"], tjpr["status"]) == (2, "TJPR", "B antes")
+
+
+# ---------------------------------------------------------------------------
+# R-100: a tabela de decisao do nome e da fusao, linha a linha
+# ---------------------------------------------------------------------------
+#
+# Oraculo: a tabela da ADR-0005, secao "Nome da linha casada: a tabela de
+# decisao (R-100)", escrita a mao antes do codigo. Cada entrada de
+# LINHAS_DA_TABELA e uma linha dela: o estado plantado, o item, e o que a
+# tabela manda (nome final da linha casada, quais linhas sobrevivem, chave
+# final, log). Nenhum valor esperado foi lido do comportamento do codigo.
+#
+# Em todo cenario a linha casada e a 1: o item chega com o link dela, e
+# quando traz pci_id ou ninguem mais o tem, ou a 1 e a de menor id que o tem.
+# Da L00 a L28 ela se chama "IFSP - SP"; mesmo orgao: o nome novo e "IFSP";
+# outro orgao: "TJPR". Na L29 e na L30, numero distinto: ela e o TRF 6 e o
+# nome novo e o do TRF 2.
+
+K1, K2, K3 = "296538", "296044", "296999"
+ATUAL = "IFSP - SP"
+
+# Os tres nomes reais do grupo medido em producao em 01/12/2026 (area TI,
+# todos sem pci_id), com os ids que tinham la. Tres tribunais diferentes que
+# `mesma_entidade` diz serem o mesmo orgao.
+TRF_3, TRF_2, TRF_6 = "Concurso TRF 3 (MS/SP)", "Concurso TRF 2", "Concurso TRF 6"
+IDS_TRF = {TRF_3: 1259, TRF_2: 1318, TRF_6: 1405}
+
+# Os motivos do `COLISAO DE NOME`, como a ADR-0005 os escreve.
+OUTRO_ORGAO = "outro orgao"
+OUTRO_EDITAL = "outro edital do mesmo orgao"
+EDITAIS_DISTINTOS = "as linhas em conflito sao editais distintos entre si"
+NUMERO_DISTINTO = "numero distinto no nome"
+
+
+def _link_da_linha(id_):
+    return f"https://blog.grancursosonline.com.br/concurso-linha-{id_}/"
+
+
+def _plantar_linhas(db, linhas):
+    """Planta linhas pela conexao do manager. Cada linha e um dict com ao
+    menos `id`, `nome` e `pci_id`; o resto tem padrao."""
+    for linha in linhas:
+        completa = {
+            "area": "TI",
+            "status": f"linha {linha['id']}",
+            "link": _link_da_linha(linha["id"]),
+            "fonte": "pci_mcp" if linha.get("pci_id") else "gran",
+            "estado_usuario": "ativo",
+            **linha,
+        }
+        colunas = ", ".join(completa)
+        marcas = ", ".join("?" for _ in completa)
+        db.conn.execute(
+            f"INSERT INTO editais ({colunas}) VALUES ({marcas})", tuple(completa.values())
+        )
+    db.conn.commit()
+
+
+def _linhas(*tuplas):
+    """(id, nome, pci_id) -> dicts de _plantar_linhas."""
+    return [{"id": i, "nome": n, "pci_id": k} for i, n, k in tuplas]
+
+
+def _ler_linha(db, id_):
+    """A linha plantada com este id, pelo link unico dela, ou None se sumiu."""
+    return db.buscar_registro("", link=_link_da_linha(id_), url_indice=URL_INDICE_GRAN)
+
+
+def _atualizar_pela_linha_1(db, nome, pci_id):
+    return db.atualizar_concurso(
+        nome, "novo", _link_da_linha(1), url_indice=URL_INDICE_GRAN, pci_id=pci_id
+    )
+
+
+def _dobra_ascii(texto):
+    """A comparacao do COLLATE NOCASE do SQLite: so A-Z viram a-z."""
+    return "".join(c.lower() if "A" <= c <= "Z" else c for c in texto)
+
+
+# Linha -> (linhas plantadas, (nome novo, pci_id do item), esperado).
+# Esperado: (nome final da linha 1, ids que sobrevivem, chave final, log),
+# com log em None (nenhum), "fusao" (um `Fundido` INFO por linha que some) ou
+# o motivo do unico `COLISAO DE NOME` WARNING.
+LINHAS_DA_TABELA = {
+    "L00": (_linhas((1, ATUAL, None), (2, "ifsp - sp", None)),
+            (ATUAL, None), (ATUAL, {1, 2}, None, None)),
+    "L01": (_linhas((1, ATUAL, None), (2, "TJPR", None)),
+            ("IFSP", None), ("IFSP", {1, 2}, None, None)),
+    "L02": (_linhas((1, ATUAL, None), (2, "UNESP", None)),
+            ("TJPR", None), ("TJPR", {1, 2}, None, None)),
+    "L03": (_linhas((1, ATUAL, None), (2, "IFSP", None)),
+            ("IFSP", None), ("IFSP", {1}, None, "fusao")),
+    "L04": (_linhas((1, ATUAL, K1), (2, "IFSP", K1)),
+            ("IFSP", K1), ("IFSP", {1}, K1, "fusao")),
+    "L05": (_linhas((1, ATUAL, None), (2, "IFSP", K1)),
+            ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
+    "L06": (_linhas((1, ATUAL, K1), (2, "IFSP", None)),
+            ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
+    "L07": (_linhas((1, ATUAL, K1), (2, "IFSP", K2)),
+            ("IFSP", None), (ATUAL, {1, 2}, K1, OUTRO_EDITAL)),
+    "L08": (_linhas((1, ATUAL, None), (2, "TJPR", None)),
+            ("TJPR", None), (ATUAL, {1, 2}, None, OUTRO_ORGAO)),
+    "L09": (_linhas((1, ATUAL, K1), (2, "TJPR", K1)),
+            ("TJPR", K1), (ATUAL, {1, 2}, K1, OUTRO_ORGAO)),
+    "L10": (_linhas((1, ATUAL, None), (2, "TJPR", K2)),
+            ("TJPR", None), (ATUAL, {1, 2}, None, OUTRO_ORGAO)),
+    "L11": (_linhas((1, ATUAL, None), (2, "TJPR", None)),
+            ("TJPR", K1), (ATUAL, {1, 2}, K1, OUTRO_ORGAO)),
+    "L12": (_linhas((1, ATUAL, K1), (2, "TJPR", K2)),
+            ("TJPR", None), (ATUAL, {1, 2}, K1, OUTRO_ORGAO)),
+    "L13": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", None)),
+            ("IFSP", None), ("IFSP", {1}, None, "fusao")),
+    "L14": (_linhas((1, ATUAL, K1), (2, "ifsp", K1), (3, "IFSP", K1)),
+            ("IFSP", K1), ("IFSP", {1}, K1, "fusao")),
+    "L15": (_linhas((1, ATUAL, None), (2, "ifsp", K1), (3, "IFSP", K1)),
+            ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
+    "L16": (_linhas((1, ATUAL, None), (2, "ifsp", K1), (3, "IFSP", K2)),
+            ("IFSP", None), (ATUAL, {1, 2, 3}, None, EDITAIS_DISTINTOS)),
+    "L17": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", None)),
+            ("IFSP", K1), ("IFSP", {1}, K1, "fusao")),
+    "L18": (_linhas((1, ATUAL, K1), (2, "ifsp", K2), (3, "IFSP", K3)),
+            ("IFSP", None), (ATUAL, {1, 2, 3}, K1, OUTRO_EDITAL)),
+    "L19": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", K1)),
+            ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
+    "L20": (_linhas((1, ATUAL, None), (2, "ifsp", None), (3, "IFSP", K1), (4, "Ifsp", K2)),
+            ("IFSP", None), (ATUAL, {1, 2, 3, 4}, None, EDITAIS_DISTINTOS)),
+    "L21": (_linhas((1, ATUAL, K1), (2, "ifsp", None), (3, "IFSP", K1)),
+            ("IFSP", None), ("IFSP", {1}, K1, "fusao")),
+    "L22": (_linhas((1, ATUAL, K1), (2, "ifsp", None), (3, "IFSP", K1), (4, "Ifsp", K2)),
+            ("IFSP", None), (ATUAL, {1, 2, 3, 4}, K1, OUTRO_EDITAL)),
+    "L23": (_linhas((1, ATUAL, None), (2, "tjpr", None), (3, "TJPR", None)),
+            ("TJPR", None), (ATUAL, {1, 2, 3}, None, OUTRO_ORGAO)),
+    "L24": (_linhas((1, ATUAL, K1), (2, "tjpr", K1), (3, "TJPR", K1)),
+            ("TJPR", K1), (ATUAL, {1, 2, 3}, K1, OUTRO_ORGAO)),
+    "L25": (_linhas((1, ATUAL, None), (2, "tjpr", K2), (3, "TJPR", K2)),
+            ("TJPR", None), (ATUAL, {1, 2, 3}, None, OUTRO_ORGAO)),
+    "L26": (_linhas((1, ATUAL, None), (2, "tjpr", None), (3, "TJPR", None)),
+            ("TJPR", K1), (ATUAL, {1, 2, 3}, K1, OUTRO_ORGAO)),
+    "L27": (_linhas((1, ATUAL, K1), (2, "tjpr", K2), (3, "TJPR", K3)),
+            ("TJPR", None), (ATUAL, {1, 2, 3}, K1, OUTRO_ORGAO)),
+    "L28": (_linhas((1, ATUAL, K1), (2, "tjpr", None), (3, "TJPR", K1), (4, "Tjpr", K2)),
+            ("TJPR", None), (ATUAL, {1, 2, 3, 4}, K1, OUTRO_ORGAO)),
+    "L29": (_linhas((1, TRF_6, None), (2, TRF_2, None), (3, TRF_3, None)),
+            (TRF_2, None), (TRF_6, {1, 2, 3}, None, NUMERO_DISTINTO)),
+    "L30": (_linhas((1, TRF_6, None), (2, "UNESP", None)),
+            (TRF_2, None), (TRF_2, {1, 2}, None, None)),
+}
+
+
+def _cenarios_gerados():
+    """Todo estado de ate tres linhas em conflito, para o teste de propriedade.
+
+    Sem oraculo por cenario: o teste so afirma o invariante. A linha casada e
+    sempre a 1, pelos mesmos motivos da tabela; o item traz a chave dela, uma
+    chave que ninguem tem, ou nenhuma. Cada linha em conflito tem uma chave
+    entre nenhuma, K1 e K2, e um estado do usuario que passa por seguindo,
+    ignorado e ativo.
+    """
+    chave_ausente = "296777"
+    estados = ("seguindo", "ignorado", "ativo")
+    for chave_casada, chave_item in [(None, None), (None, chave_ausente), (K1, None), (K1, K1)]:
+        for nome_novo, grafias in [("IFSP", ("IFSP", "ifsp", "Ifsp")),
+                                   ("TJPR", ("TJPR", "tjpr", "Tjpr"))]:
+            for quantas in range(4):
+                for chaves in itertools.product([None, K1, K2], repeat=quantas):
+                    linhas = [{"id": 1, "nome": ATUAL, "pci_id": chave_casada}]
+                    linhas += [
+                        {"id": i + 2, "nome": grafias[i], "pci_id": chaves[i],
+                         "estado_usuario": estados[i % 3]}
+                        for i in range(quantas)
+                    ]
+                    yield linhas, (nome_novo, chave_item)
+
+
+class TestTabelaDeNome:
+    """R-100: cada linha da tabela de decisao da ADR-0005, e o invariante dela."""
+
+    @pytest.mark.parametrize("linha", list(LINHAS_DA_TABELA))
+    def test_linha_da_tabela_de_nome(self, db, caplog, linha):
+        linhas, (nome_novo, chave_item), esperado = LINHAS_DA_TABELA[linha]
+        nome_final, sobrevivem, chave_final, log = esperado
+        _plantar_linhas(db, linhas)
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            id_ = _atualizar_pela_linha_1(db, nome_novo, chave_item)
+
+        assert id_ == 1
+        casada = _ler_linha(db, 1)
+        assert (casada["nome"], casada["pci_id"], casada["status"]) == (
+            nome_final, chave_final, "novo"
+        )
+        for plantada in linhas[1:]:
+            depois = _ler_linha(db, plantada["id"])
+            if plantada["id"] in sobrevivem:
+                assert depois is not None, f"id={plantada['id']} sumiu"
+                assert (depois["id"], depois["nome"], depois["pci_id"], depois["status"]) == (
+                    plantada["id"], plantada["nome"], plantada["pci_id"],
+                    f"linha {plantada['id']}",
+                )
+            else:
+                assert depois is None, f"id={plantada['id']} deveria ter sido fundida"
+
+        fusoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                  if r.getMessage().startswith("Fundido id=")]
+        colisoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                    if "COLISAO DE NOME" in r.getMessage()]
+        nome_atual = linhas[0]["nome"]
+        conflitos = [c for c in linhas[1:] if _dobra_ascii(c["nome"]) == _dobra_ascii(nome_novo)]
+        if log == "fusao":
+            assert sorted(fusoes) == sorted(
+                ("INFO", f"Fundido id={c['id']} ({c['nome']!r}) em id=1; "
+                         "estado preservado: ativo.")
+                for c in linhas[1:] if c["id"] not in sobrevivem
+            )
+            assert colisoes == []
+        elif log is not None:
+            assert fusoes == []
+            assert len(colisoes) == 1
+            nivel, mensagem = colisoes[0]
+            assert nivel == "WARNING"
+            assert f"Motivo: {log}." in mensagem
+            assert repr(nome_novo) in mensagem
+            assert f"mantendo {nome_atual!r} em id=1." in mensagem
+            for c in conflitos:
+                assert f"id={c['id']} ({c['nome']!r})" in mensagem
+        else:
+            assert fusoes == [] and colisoes == []
+
+    def test_invariante_nunca_devolve_nome_novo_com_conflito_nao_fundido(self, db):
+        """A propriedade, sobre a tabela inteira e sobre todo estado gerado.
+
+        Em todo cenario: (1) se a linha casada termina com o nome novo, nenhuma
+        outra linha da area tem esse nome, sem diferenca de caixa; (2) so some
+        linha quando o nome novo vence, e so linha que estava em conflito; (3)
+        uma estrela nunca some: a linha que a tinha sobrevive com ela, ou a
+        linha casada a herdou.
+        """
+        cenarios = [(linhas, item) for linhas, item, _ in LINHAS_DA_TABELA.values()]
+        cenarios += list(_cenarios_gerados())
+        assert len(cenarios) > 300
+
+        for linhas, (nome_novo, chave_item) in cenarios:
+            db.conn.execute("DELETE FROM editais")
+            db.conn.commit()
+            _plantar_linhas(db, linhas)
+            contexto = f"cenario {linhas!r} com item {(nome_novo, chave_item)!r}"
+
+            assert _atualizar_pela_linha_1(db, nome_novo, chave_item) == 1, contexto
+            casada = _ler_linha(db, 1)
+            nome_atual = linhas[0]["nome"]
+            assert casada["nome"] in (nome_atual, nome_novo), contexto
+            renomeou = casada["nome"] != nome_atual
+
+            sumiram = []
+            for plantada in linhas[1:]:
+                depois = _ler_linha(db, plantada["id"])
+                if depois is None:
+                    sumiram.append(plantada)
+                    continue
+                if renomeou:
+                    assert _dobra_ascii(depois["nome"]) != _dobra_ascii(casada["nome"]), (
+                        f"{contexto}: o nome novo ficou com id={depois['id']} ao lado"
+                    )
+                if plantada.get("estado_usuario") == "seguindo":
+                    assert depois["estado_usuario"] == "seguindo", contexto
+
+            if sumiram:
+                assert renomeou, f"{contexto}: linha sumiu sem troca de nome"
+                assert all(
+                    _dobra_ascii(s["nome"]) == _dobra_ascii(nome_novo) for s in sumiram
+                ), f"{contexto}: sumiu linha que nao estava em conflito"
+            if any(s.get("estado_usuario") == "seguindo" for s in sumiram):
+                assert casada["estado_usuario"] == "seguindo", f"{contexto}: a estrela sumiu"
+
+    def test_chave_que_difere_so_por_espaco_e_outro_edital_na_fusao(self, db, caplog):
+        """L07 pelo criterio unico de nulidade: o espaco no fim compoe a chave.
+
+        "296538 " nao e nula nem e "296538". Atualizar a linha de "296538" para
+        o nome da outra e disputar o nome com outro edital do mesmo orgao:
+        nada funde, os dois editais seguem legiveis pela propria chave.
+        """
+        _plantar_linhas(db, _linhas((1, ATUAL, "296538"), (2, "IFSP", "296538 ")))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, "IFSP", "296538") == 1
+
+        limpa = db.buscar_registro("", pci_id="296538")
+        espaco = db.buscar_registro("", pci_id="296538 ")
+        assert (limpa["id"], limpa["nome"], limpa["pci_id"]) == (1, ATUAL, "296538")
+        assert (espaco["id"], espaco["nome"], espaco["pci_id"]) == (2, "IFSP", "296538 ")
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.parametrize("casada, nome_do_item", [
+        (a, b) for a in IDS_TRF for b in IDS_TRF if a != b
+    ])
+    def test_numero_que_distingue_orgao_veta_a_fusao_dos_tres_trf(
+        self, db, caplog, casada, nome_do_item
+    ):
+        """L29 com os tres nomes reais de producao: nenhuma linha some.
+
+        O item chega com o nome de um TRF e o link da linha de outro. O nome
+        e de outro tribunal, embora `mesma_entidade` diga que e o mesmo
+        orgao: a linha casada mantem o nome dela, e as tres continuam la.
+        """
+        _plantar_linhas(db, _linhas(*((i, nome, None) for nome, i in IDS_TRF.items())))
+        id_casada = IDS_TRF[casada]
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            id_ = db.atualizar_concurso(
+                nome_do_item, "novo", _link_da_linha(id_casada),
+                url_indice=URL_INDICE_GRAN,
+            )
+
+        assert id_ == id_casada
+        for nome, i in IDS_TRF.items():
+            linha = _ler_linha(db, i)
+            assert linha is not None, f"{nome} (id={i}) sumiu"
+            assert (linha["id"], linha["nome"], linha["pci_id"]) == (i, nome, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = _avisos_de_colisao(caplog, "COLISAO DE NOME", f"Motivo: {NUMERO_DISTINTO}.")
+        assert len(avisos) == 1
+
+    @pytest.mark.parametrize("separador", [" ", "_", "-", ".", "/"])
+    def test_numero_em_qualquer_separador_veta_a_fusao(self, db, caplog, separador):
+        """L29 com o numero separado da sigla por qualquer caractere.
+
+        A ADR-0005 define o numero isolado pela mesma normalizacao da decisao
+        de entidade: "TRF_6" e "TRF-6" trazem o numero 6 como "TRF 6". Com o
+        TRF 6 casado pelo link e o item com o nome do TRF 2, nada funde: os
+        dois ids seguem com nome e chave originais, e o veto sai no log.
+        """
+        trf_6, trf_2 = f"Concurso TRF{separador}6", f"Concurso TRF{separador}2"
+        _plantar_linhas(db, _linhas((1, trf_6, None), (2, trf_2, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, trf_2, None) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, f"{trf_2!r} sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, trf_6, None)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, trf_2, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = [
+            (r.levelname, r.getMessage()) for r in caplog.records
+            if "COLISAO DE NOME" in r.getMessage()
+        ]
+        assert len(avisos) == 1
+        nivel, mensagem = avisos[0]
+        assert nivel == "WARNING"
+        assert f"Motivo: {NUMERO_DISTINTO}." in mensagem
+        assert f"mantendo {trf_6!r} em id=1." in mensagem
+
+    def test_numero_distinto_veta_a_fusao_com_chave_so_no_item(self, db, caplog):
+        """L29 com a chave so no item: o numero distinto veta mesmo assim.
+
+        O TRF 6 e o TRF 2 estao no banco sem chave; o item chega com o nome do
+        TRF 2, a chave "296538" e o link do TRF 6. A linha casada ganha a chave
+        do item e mantem o nome dela; a do TRF 2 continua la, sem chave.
+        """
+        _plantar_linhas(db, _linhas((1, TRF_6, None), (2, TRF_2, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, TRF_2, K1) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, "o TRF 2 sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, TRF_6, K1)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, TRF_2, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = _avisos_de_colisao(caplog, "COLISAO DE NOME", f"Motivo: {NUMERO_DISTINTO}.")
+        assert len(avisos) == 1
+
+    @pytest.mark.parametrize("chave_casada, chave_conflito, chave_item, chave_final", [
+        pytest.param(None, None, None, None, id="nulas"),
+        pytest.param(K1, K1, K1, K1, id="iguais"),
+        pytest.param(None, K1, None, None, id="so_conflito"),
+        pytest.param(None, None, K1, K1, id="so_item"),
+        pytest.param(K1, K2, None, K1, id="diferentes"),
+    ])
+    def test_numero_distinto_veta_a_fusao_com_qualquer_chave(
+        self, db, caplog, chave_casada, chave_conflito, chave_item, chave_final
+    ):
+        """L29 vale para todo valor do eixo 2, nao so para as chaves nulas.
+
+        O TRF 6 e casado pelo link e o item traz o nome do TRF 2. Seja qual
+        for a relacao entre a chave do TRF 2 e a chave efetiva do item, nada
+        funde: o TRF 6 mantem o nome e fica com a chave efetiva, o TRF 2
+        continua la com a chave dele, e o veto sai com o motivo numerico.
+        """
+        _plantar_linhas(db, _linhas((1, TRF_6, chave_casada), (2, TRF_2, chave_conflito)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, TRF_2, chave_item) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, "o TRF 2 sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, TRF_6, chave_final)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, TRF_2, chave_conflito)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = [
+            (r.levelname, r.getMessage()) for r in caplog.records
+            if "COLISAO DE NOME" in r.getMessage()
+        ]
+        assert len(avisos) == 1
+        nivel, mensagem = avisos[0]
+        assert nivel == "WARNING"
+        assert f"Motivo: {NUMERO_DISTINTO}." in mensagem
+
+    @pytest.mark.parametrize("nome_atual, nome_novo", [
+        ("Concurso TRF", "Concurso TRF 2"),
+        ("Concurso TRF 2", "Concurso TRF"),
+        ("Concurso TRF 2026", "Concurso TRF 2 2026"),
+    ])
+    def test_numero_em_um_nome_so_continua_fundindo(self, db, caplog, nome_atual, nome_novo):
+        """L03 quando so um dos dois nomes traz numero: e o mesmo orgao.
+
+        A regra estreita da ADR-0005 so veta com numero nos DOIS nomes. Com
+        numero de um lado so, a grafia do nome novo funde na linha casada,
+        que fica com o nome novo, e o log anuncia a fusao. O ano de quatro
+        digitos nao e numero isolado: "Concurso TRF 2026" nao traz numero, e
+        "Concurso TRF 2 2026" traz so o 2.
+        """
+        _plantar_linhas(db, _linhas((1, nome_atual, None), (2, nome_novo, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, nome_novo, None) == 1
+
+        casada = _ler_linha(db, 1)
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, nome_novo, None)
+        assert _ler_linha(db, 2) is None
+        fusoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                  if r.getMessage().startswith("Fundido id=")]
+        assert fusoes == [
+            ("INFO", f"Fundido id=2 ({nome_novo!r}) em id=1; estado preservado: ativo.")
+        ]
+        assert not any("COLISAO DE NOME" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.parametrize("nome_atual, nome_novo", [
+        ("TRF 2", "Concurso TRF 2"),
+        ("Concurso TRF_2", "Concurso TRF 2"),
+        ("Concurso TRF 02", "Concurso TRF 02 2"),
+    ])
+    def test_numero_igual_pelo_valor_continua_fundindo(self, db, caplog, nome_atual, nome_novo):
+        """L03 com o mesmo numero nos dois nomes: e o mesmo orgao.
+
+        "TRF 2" e "Concurso TRF 2" trazem o numero 2, e "TRF_2" tambem, pela
+        normalizacao. "02" e "2" sao o mesmo numero pelo valor, entao
+        "Concurso TRF 02" e "Concurso TRF 02 2" trazem os dois so o 2. Os
+        conjuntos de numeros nao diferem, entao a grafia funde na linha
+        casada, que fica com o nome novo.
+        """
+        _plantar_linhas(db, _linhas((1, nome_atual, None), (2, nome_novo, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, nome_novo, None) == 1
+
+        casada = _ler_linha(db, 1)
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, nome_novo, None)
+        assert _ler_linha(db, 2) is None
+        fusoes = [(r.levelname, r.getMessage()) for r in caplog.records
+                  if r.getMessage().startswith("Fundido id=")]
+        assert fusoes == [
+            ("INFO", f"Fundido id=2 ({nome_novo!r}) em id=1; estado preservado: ativo.")
+        ]
+        assert not any("COLISAO DE NOME" in r.getMessage() for r in caplog.records)
+
+    def test_numero_de_tres_digitos_veta_a_fusao(self, db, caplog):
+        """L29 no limite de cima do numero isolado: tres digitos contam.
+
+        "Concurso TRF 123" traz o numero 123, e "Concurso TRF 2 123" traz o 2
+        e o 123. Os conjuntos diferem, entao nada funde: os dois ids seguem
+        com nome e chave originais, e o veto sai no log.
+        """
+        atual, novo = "Concurso TRF 123", "Concurso TRF 2 123"
+        _plantar_linhas(db, _linhas((1, atual, None), (2, novo, None)))
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, novo, None) == 1
+
+        casada, outra = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert outra is not None, f"{novo!r} sumiu"
+        assert (casada["id"], casada["nome"], casada["pci_id"]) == (1, atual, None)
+        assert (outra["id"], outra["nome"], outra["pci_id"]) == (2, novo, None)
+        assert not any("Fundido" in r.getMessage() for r in caplog.records)
+        avisos = [
+            (r.levelname, r.getMessage()) for r in caplog.records
+            if "COLISAO DE NOME" in r.getMessage()
+        ]
+        assert len(avisos) == 1
+        nivel, mensagem = avisos[0]
+        assert nivel == "WARNING"
+        assert f"Motivo: {NUMERO_DISTINTO}." in mensagem
+        assert f"mantendo {atual!r} em id=1." in mensagem
+
+    def test_commit_que_falha_nao_anuncia_a_fusao(self, db, caplog):
+        """A fronteira do anuncio e o commit, nao o UPDATE final.
+
+        L03: a grafia "IFSP" funde na linha casada. O UPDATE final passa, e
+        quem recusa e o proprio commit: um gatilho grava uma referencia que a
+        chave estrangeira diferida so confere no commit. O erro sai nomeado, o
+        rollback devolve as duas linhas como estavam, e nenhum `Fundido` sai.
+        """
+        _plantar_linhas(db, _linhas((1, ATUAL, None), (2, "IFSP", None)))
+        db.conn.execute("PRAGMA foreign_keys = ON")
+        db.conn.executescript(
+            """
+            CREATE TABLE ancora (id INTEGER PRIMARY KEY);
+            CREATE TABLE referencia (
+                ancora_id INTEGER REFERENCES ancora(id) DEFERRABLE INITIALLY DEFERRED
+            );
+            CREATE TRIGGER commit_recusado AFTER UPDATE ON editais
+            WHEN NEW.status = 'novo'
+            BEGIN
+                INSERT INTO referencia (ancora_id) VALUES (999);
+            END;
+            """
+        )
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, "IFSP", None) == 0
+
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert len(erros) == 1 and "COLISAO DE IDENTIDADE" in erros[0], erros
+        assert "FOREIGN KEY constraint failed" in erros[0]
+        anuncios = [r.getMessage() for r in caplog.records if "Fundido" in r.getMessage()]
+        assert anuncios == [], f"fusao revertida anunciada no log: {anuncios}"
+        casada, grafia = _ler_linha(db, 1), _ler_linha(db, 2)
+        assert (casada["id"], casada["nome"], casada["status"]) == (1, ATUAL, "linha 1")
+        assert grafia is not None, "a grafia fundida nao voltou no rollback"
+        assert (grafia["id"], grafia["nome"], grafia["status"]) == (2, "IFSP", "linha 2")
+
+    def test_funde_todos_os_conflitos_nao_um_so(self, db, caplog):
+        """O primeiro defeito: varias grafias disputando o nome, e a fusao levava uma.
+
+        Tres grafias do mesmo orgao, sem chave, ocupam o nome novo. A tabela
+        (L13) funde as tres na linha casada, e depois disso o nome novo, sem
+        link e sem chave, so acha a linha casada.
+        """
+        _plantar_linhas(db, [
+            {"id": 1, "nome": ATUAL, "pci_id": None},
+            {"id": 2, "nome": "ifsp", "pci_id": None, "estado_usuario": "seguindo"},
+            {"id": 3, "nome": "IFSP", "pci_id": None},
+            {"id": 4, "nome": "Ifsp", "pci_id": None, "estado_usuario": "ignorado"},
+        ])
+
+        with caplog.at_level("INFO", logger="DatabaseManager"):
+            assert _atualizar_pela_linha_1(db, "IFSP", None) == 1
+
+        assert [_ler_linha(db, i) for i in (2, 3, 4)] == [None, None, None]
+        assert db.contar_por_fonte("gran") == 1
+        por_nome = db.buscar_registro("IFSP")
+        assert (por_nome["id"], por_nome["nome"], por_nome["estado_usuario"]) == (
+            1, "IFSP", "seguindo"
+        )
+        fusoes = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Fundido")]
+        assert len(fusoes) == 3
+
+    def test_nome_e_chave_finais_no_mesmo_update(self, db, caplog):
+        """O terceiro defeito: herdar a chave com o nome antigo colidia no meio.
+
+        As tres linhas do parecer, todas validas no indice: a 1 sem chave, a 2
+        com o nome atual da 1 e a chave 296538, a 3 com o nome novo e a mesma
+        chave, e a estrela. O item sem chave casa a 1 pelo link e chega com o
+        nome da 3: e a linha L05 da tabela. A 1 herda a chave e o nome juntos;
+        com a chave antes do nome, ("IFSP - SP", "296538") bateria na linha 2.
+        """
+        _plantar_linhas(db, [
+            {"id": 1, "nome": ATUAL, "pci_id": None},
+            {"id": 2, "nome": ATUAL, "pci_id": K1, "status": "a outra"},
+            {"id": 3, "nome": "IFSP", "pci_id": K1, "estado_usuario": "seguindo"},
+        ])
+
+        with caplog.at_level("ERROR", logger="DatabaseManager"):
+            id_ = _atualizar_pela_linha_1(db, "IFSP", None)
+
+        assert id_ == 1
+        assert not [r for r in caplog.records if "COLISAO DE IDENTIDADE" in r.getMessage()]
+        casada = _ler_linha(db, 1)
+        assert (casada["nome"], casada["pci_id"], casada["status"], casada["estado_usuario"]) == (
+            "IFSP", K1, "novo", "seguindo"
+        )
+        outra = _ler_linha(db, 2)
+        assert (outra["id"], outra["nome"], outra["pci_id"], outra["status"]) == (
+            2, ATUAL, K1, "a outra"
+        )
+        assert _ler_linha(db, 3) is None
+
+    @pytest.mark.parametrize(
+        "estado_casada, estados_fundidas, esperado",
+        [
+            ("ativo", ["seguindo"], "seguindo"),
+            ("seguindo", ["ignorado"], "seguindo"),
+            ("seguindo", ["ativo"], "seguindo"),
+            ("ativo", ["ignorado"], "ignorado"),
+            ("ignorado", ["ativo"], "ignorado"),
+            ("ativo", ["ignorado", "seguindo"], "seguindo"),
+            ("ativo", ["ativo"], "ativo"),
+        ],
+    )
+    def test_fusao_preserva_o_estado_do_usuario_pela_prioridade(
+        self, db, estado_casada, estados_fundidas, esperado
+    ):
+        """seguindo > ignorado > ativo, venha de qual linha vier (ADR-0005)."""
+        grafias = ["IFSP", "ifsp"]
+        _plantar_linhas(db, [{"id": 1, "nome": ATUAL, "pci_id": None,
+                              "estado_usuario": estado_casada}] + [
+            {"id": i + 2, "nome": grafias[i], "pci_id": None, "estado_usuario": estado}
+            for i, estado in enumerate(estados_fundidas)
+        ])
+
+        assert _atualizar_pela_linha_1(db, "IFSP", None) == 1
+
+        assert _ler_linha(db, 1)["estado_usuario"] == esperado
+        assert all(_ler_linha(db, i + 2) is None for i in range(len(estados_fundidas)))
+
+    @pytest.mark.parametrize("caso", ["casada_sem_os_campos", "casada_com_os_campos"])
+    def test_fusao_guarda_a_fase_mais_avancada_e_completa_o_que_a_casada_nao_tem(self, db, caso):
+        """Fase: a mais avancada. Prazo, link e fonte: os da casada; os da
+        primeira fundida que os tem, em ordem de id, quando a casada nao tem.
+
+        O item chega pela chave, sem link, prazo, fase nem fonte, para que o
+        resultado seja so o da fusao.
+        """
+        link_2, link_3 = _link_da_linha(2), _link_da_linha(3)
+        fundidas = [
+            {"id": 2, "nome": "ifsp", "pci_id": None, "link": link_2, "fonte": "gran",
+             "fase": "previsto", "data_fim_inscricao": "2027-01-04"},
+            {"id": 3, "nome": "IFSP", "pci_id": None, "link": link_3, "fonte": "pci",
+             "fase": "inscricoes_encerradas", "data_fim_inscricao": "2027-02-01"},
+        ]
+        if caso == "casada_sem_os_campos":
+            casada = {"id": 1, "nome": ATUAL, "pci_id": K1, "link": None, "fonte": None,
+                      "fase": "inscricoes_abertas", "data_fim_inscricao": None}
+            esperado = ("inscricoes_encerradas", "2027-01-04", link_2, "gran")
+        else:
+            casada = {"id": 1, "nome": ATUAL, "pci_id": K1, "link": _link_da_linha(1),
+                      "fonte": "pci_mcp", "fase": "concluido",
+                      "data_fim_inscricao": "2026-12-05"}
+            esperado = ("concluido", "2026-12-05", _link_da_linha(1), "pci_mcp")
+        _plantar_linhas(db, [casada] + fundidas)
+
+        assert db.atualizar_concurso("IFSP", "novo", "", pci_id=K1) == 1
+
+        final = db.buscar_registro("", pci_id=K1)
+        assert final["id"] == 1
+        assert (final["nome"], final["status"]) == ("IFSP", "novo")
+        assert (final["fase"], final["data_fim_inscricao"], final["link"], final["fonte"]) == (
+            esperado
+        )
+        assert db.buscar_registro("", link=link_3, url_indice=URL_INDICE_GRAN) is None
+
+    def test_nulidade_do_pci_id_sobrevive_as_duas_mutacoes_do_parecer_5(self, db):
+        """So NULL e '' sao chave nula, no indice e na busca por nome.
+
+        Parte 1, o indice: "296538" e "296538 " sao chaves diferentes, e dois
+        editais de mesmo nome com elas coexistem. Um indice com TRIM os faria
+        colidir, e a segunda escrita devolveria 0.
+
+        Parte 2, a busca por nome: a linha legada "UNIFESP" tem pci_id " ", que
+        e chave. Um item "unifesp" (ASCII: o COLLATE NOCASE o alcanca) com
+        outra chave e outro edital. Um TRIM no filtro da busca por nome leria
+        " " como nulo, casaria a legada e trocaria a chave dela.
+        """
+        id_limpa = db.atualizar_concurso(ATUAL, "chave limpa", pci_id="296538")
+        id_espaco = db.atualizar_concurso(ATUAL, "chave com espaco", pci_id="296538 ")
+
+        assert id_limpa > 0 and id_espaco > 0 and id_limpa != id_espaco
+        limpa = db.buscar_registro("", pci_id="296538")
+        espaco = db.buscar_registro("", pci_id="296538 ")
+        assert (limpa["id"], limpa["status"]) == (id_limpa, "chave limpa")
+        assert (espaco["id"], espaco["status"]) == (id_espaco, "chave com espaco")
+
+        _plantar_linhas(db, [{"id": 10, "nome": "UNIFESP", "pci_id": " ", "status": "legado"}])
+        id_novo = db.atualizar_concurso("unifesp", "outro edital", pci_id=K2)
+
+        assert id_novo > 0 and id_novo != 10
+        legada = db.buscar_registro("", pci_id=" ")
+        assert (legada["id"], legada["nome"], legada["status"]) == (10, "UNIFESP", "legado")
+        novo = db.buscar_registro("", pci_id=K2)
+        assert (novo["id"], novo["status"]) == (id_novo, "outro edital")
 
 
 # Linhas do banco anterior a abertura da unicidade, escritas a mao com todos os
@@ -1408,7 +2097,6 @@ class TestMigracaoDaUnicidade:
 # idx_editais_pci ("296538" > "296044"). So o desempate explicito acerta o id 1.
 
 LINK_IFSP_GRAN = "https://blog.grancursosonline.com.br/concurso-ifsp/"
-URL_INDICE_GRAN = "https://blog.grancursosonline.com.br/concursos-ti/"
 
 
 def _criar_banco_v6_com_duas_grafias(db_path):
