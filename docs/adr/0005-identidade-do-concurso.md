@@ -63,7 +63,7 @@ e nenhum fallback mais fraco pode dizer que e. Vale nos tres fallbacks.
   Quem chega nesse meio espera o commit, e a busca dele ja ve a chave gravada; quem espera alem da espera
   (10 s) falha com `BANCO BLOQUEADO` no log, fora da lista, porque bloqueio nao e duplicidade. Em troca,
   `atualizar_concurso` **recusa a conexao que ja esta em transacao que ele nao abriu**: loga
-  `TRANSACAO AJA ABERTA` com area, nome, `pci_id` e link, devolve `0` e nao grava nada, sem desfazer a
+  `TRANSACAO JA ABERTA` com area, nome, `pci_id` e link, devolve `0` e nao grava nada, sem desfazer a
   transacao do chamador. A API do `sqlite3` do Python nao distingue a transacao que ja tem o cadeado de
   escrita da que nao tem (`in_transaction` e `True` nas duas), e supor que a transacao de fora protege
   reabria a mesma janela: sem como saber, recusar e a unica resposta honesta. Medido em 02/12/2026, o unico
@@ -127,7 +127,7 @@ Cada linha tem teste em `tests/test_text_utils.py`: N01, `test_ordinal_e_numero_
 `test_zero_a_esquerda_nao_cria_orgao_novo`; N02, `test_trf_de_numeros_diferentes_nao_e_o_mesmo_orgao`,
 `test_numero_de_dois_digitos_continua_discriminando`, `test_numero_a_mais_de_um_lado_e_orgao_diferente` e
 `test_numero_diferente_em_outra_grafia_continua_discriminando`; N03, `test_numero_num_nome_so_nao_separa_o_mesmo_orgao`;
-N04, `test_ano_no_nome_nao_separa_o_mesmo_orgao`; N05, `test_ordinal_entra_pelo_valor`, em `TestTokensNome`; N06,
+N04, `test_ano_no_nome_nao_separa_o_mesmo_orgao`; N05, `test_ordinal_e_numero_cru_do_mesmo_orgao_casam`; N06,
 o ultimo caso de N03 e o caso de «Edital 02/2026» em N02; N07, `test_sigla_colada_ao_numero_e_token_inteiro` e o
 ultimo caso de `test_numero_diferente_em_outra_grafia_continua_discriminando`; N08,
 `test_numero_igual_com_uf_num_nome_so_continua_casando`. O caminho do numero ate a busca e `TestCasamentoPelaBusca`,

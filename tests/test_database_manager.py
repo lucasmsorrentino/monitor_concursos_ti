@@ -2473,7 +2473,7 @@ class TestIdentidadeEEscritaNaMesmaTransacao:
         assert id_ == 0
         erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
         assert len(erros) == 1
-        assert erros[0].startswith("TRANSACAO AJA ABERTA na area TI: ")
+        assert erros[0].startswith("TRANSACAO JA ABERTA na area TI: ")
         assert f"nome={IFSP_NOME!r} pci_id=None link={LINK_IFSP_GRAN!r}" in erros[0]
         assert db.colisoes_de_identidade == []
 
