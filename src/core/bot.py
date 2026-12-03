@@ -24,6 +24,7 @@ from bs4 import BeautifulSoup
 
 from src.core import resumo_filtrados
 from src.core.elegibilidade import Candidato, Decisao, Politica, decidir
+from src.core.filtro_cargo import NENHUM_CARGO_ACEITO, decidir_cargos, filtro_de_config
 from src.database.manager import DatabaseManager
 from src.intelligence.langchain_unit import IntelligenceUnit
 from src.notifiers.telegram import TelegramNotifier
@@ -142,6 +143,10 @@ class ConcursoBot:
         # Filtro salarial da area (SPEC-001, secao 3.6). Imutavel e vindo da
         # config: monta uma vez aqui, nao a cada item.
         self.politica = self._politica_de(config)
+        # Filtro de cargo da area (SPEC-005, secao 3.2), irmao do de cima:
+        # `None` e area sem a chave `cargos_aceitos`, que nao recusa cargo
+        # nenhum. Imutavel, montado uma vez, e sem rede nem LLM.
+        self.filtro_cargo = filtro_de_config(config.get('cargos_aceitos'))
         # `resumo_filtrados` (SPEC-001, secao 4.4): "semanal" liga o resumo do
         # que o filtro silenciou; qualquer outro valor e "nunca".
         self.resumo_semanal = config.get('resumo_filtrados') == 'semanal'
@@ -1086,17 +1091,26 @@ class ConcursoBot:
         O cargo que a porta devolveu (`cargos` do item) vai para a escrita em
         toda gravacao, nas tres portas do PCI, avaliado ou nao (SPEC-005,
         R-124). Porta sem a chave, como o Gran, grava ausencia, e isso nao e
-        falha: nenhum erro nem aviso por isso. So o encanamento: o card nao
-        muda (R-125).
+        falha: nenhum erro nem aviso por isso.
+
+        Filtro de cargo (SPEC-005, secao 3.2): area com a chave
+        `cargos_aceitos` decide, depois da elegibilidade e nas tres portas
+        do PCI, pelo nome de cada cargo que a porta devolveu, por palavra
+        inteira (`src/core/filtro_cargo.py`), sem rede nem LLM. Concurso cuja
+        lista tem nome e nenhum nome casa nao gera card e e gravado como
+        `elegibilidade='filtrado'` com o motivo do filtro; lista vazia ou
+        ausente passa. Area sem a chave nao recusa cargo nenhum.
 
         Matriz:
             - estado 'ignorado' → skip total (nem atualiza DB, nem avalia)
             - item avaliado e filtrado → salva silencioso com
               `elegibilidade='filtrado'` e o motivo; nunca notifica, nem para
               linha que antes entrava (nada se apaga nem se renotifica)
+            - item filtrado pelo cargo → o mesmo, com o motivo do filtro de cargo
             - item avaliado que entra → `elegibilidade='elegivel'` e segue:
-            - registro None (ou linha avaliada que estava 'filtrado', que o
-              usuario nunca viu) + inativo → salva silencioso
+            - registro None (ou linha que estava 'filtrado' e que o item de
+              agora faz voltar a entrar, que o usuario nunca viu) + inativo →
+              salva silencioso
             - idem + ativo → notifica NOVO + salva; o selo da decisao
               (`⚠️ salario nao verificado`) entra como linha do card
             - registro legado (fase NULL) → backfill silencioso da fase
@@ -1190,6 +1204,41 @@ class ConcursoBot:
                 salvar(fase_mais_avancada(fase_antiga, fase_nova))
                 return "skip"
 
+        # --- Filtro de cargo (SPEC-005, secao 3.2) ---
+        # Depois do `ignorado` e depois da elegibilidade: item que o teto
+        # recusou grava o motivo do teto e sai, como hoje, e o filtro de
+        # cargo so decide o que chegou ate aqui. Ele le os nomes que a porta
+        # devolveu (`cargos` do item), nunca o termo buscado, e nao chama
+        # rede nem LLM. So recusa concurso cuja lista tem nome e nenhum nome
+        # casa; lista vazia ou ausente passa pelo filtro.
+        veredito_cargo = decidir_cargos(self.filtro_cargo, dados.get("cargos"))
+        if not veredito_cargo.entra:
+            colunas_v6.update(
+                elegibilidade="filtrado", motivo_filtro=veredito_cargo.motivo,
+            )
+            self.logger.info(
+                f"🔇 [FILTRADO] {nome_raw}: {veredito_cargo.motivo} "
+                f"(cargos recusados: {'; '.join(veredito_cargo.recusados)}); "
+                f"salvando silencioso."
+            )
+            fase_antiga = registro.get('fase') if registro else None
+            salvar(fase_mais_avancada(fase_antiga, fase_nova))
+            return "skip"
+        # Linha que o filtro de cargo recusou e que agora passa volta a
+        # entrar, e sai como NOVO: o usuario nunca a viu. Item avaliado pelo
+        # teto ja reescreve a decisao acima; item de porta sem `regiao` so
+        # desfaz recusa que o proprio filtro de cargo gravou, nunca a do teto.
+        recusa_de_cargo_desfeita = (
+            decisao is None
+            and bool(registro)
+            and registro.get('elegibilidade') == 'filtrado'
+            and registro.get('motivo_filtro') == NENHUM_CARGO_ACEITO
+        )
+        if recusa_de_cargo_desfeita:
+            colunas_v6.update(
+                elegibilidade="elegivel", motivo_filtro=veredito_cargo.motivo,
+            )
+
         prazo_encerrado = self._prazo_encerrado(data_fim)
         # Listagem morta: sem janela de inscricao conhecida E o ultimo evento citado
         # ja passou (ex: "provas previstas para maio de 2025"). Distinto de um
@@ -1203,9 +1252,12 @@ class ConcursoBot:
         # Linha gravada como `filtrado` existe no banco, mas o usuario nunca a
         # viu: se agora entra, sai como NOVO, nao como atualizacao. So vale
         # para item avaliado: o nao avaliado nao reescreve a elegibilidade, e
-        # a linha continuaria `filtrado` e sairia como NOVO a cada rodada.
+        # a linha continuaria `filtrado` e sairia como NOVO a cada rodada. A
+        # unica excecao e a recusa do filtro de cargo desfeita por ele mesmo
+        # acima, que tambem reescreve a decisao da linha.
         inedito = registro is None or (
-            decisao is not None and registro.get('elegibilidade') == 'filtrado'
+            registro.get('elegibilidade') == 'filtrado'
+            and (decisao is not None or recusa_de_cargo_desfeita)
         )
         if inedito:
             if inativo:
