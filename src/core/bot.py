@@ -1095,18 +1095,25 @@ class ConcursoBot:
 
         Filtro de cargo (SPEC-005, secao 3.2): area com a chave
         `cargos_aceitos` decide, depois da elegibilidade e nas tres portas
-        do PCI, pelo nome de cada cargo que a porta devolveu, por palavra
-        inteira (`src/core/filtro_cargo.py`), sem rede nem LLM. Concurso cuja
-        lista tem nome e nenhum nome casa nao gera card e e gravado como
-        `elegibilidade='filtrado'` com o motivo do filtro; lista vazia ou
-        ausente passa. Area sem a chave nao recusa cargo nenhum.
+        do PCI, pelo nome de cada cargo que a porta devolveu — nunca pelo
+        termo buscado —, por palavra inteira (`src/core/filtro_cargo.py`),
+        sem rede nem LLM. Concurso cuja lista tem nome e nenhum nome casa
+        nao gera card e e gravado como `elegibilidade='filtrado'` com o
+        motivo do filtro, e os nomes recusados vao no log; lista vazia ou
+        ausente passa pelo filtro, com o card de hoje. Area sem a chave nao
+        recusa cargo nenhum, tambem com o card de hoje. Config invalida o
+        loader ja devolveu sem filtro, com aviso. E o segundo crivo, com
+        pergunta propria: o teto decide sozinho quando a area nao tem
+        filtro de cargo, e o filtro de cargo decide sozinho quando a area
+        nao tem teto; item recusado por um nunca e notificado pelo outro.
 
         Matriz:
             - estado 'ignorado' → skip total (nem atualiza DB, nem avalia)
-            - item avaliado e filtrado → salva silencioso com
+            - item filtrado, pelo teto ou pelo cargo → salva silencioso com
               `elegibilidade='filtrado'` e o motivo; nunca notifica, nem para
-              linha que antes entrava (nada se apaga nem se renotifica)
-            - item filtrado pelo cargo → o mesmo, com o motivo do filtro de cargo
+              linha que antes entrava (nada se apaga nem se renotifica). O
+              teto e consultado primeiro: item que ele recusa grava o motivo
+              do teto, e o filtro de cargo nem chega a ser consultado
             - item avaliado que entra → `elegibilidade='elegivel'` e segue:
             - registro None (ou linha que estava 'filtrado' e que o item de
               agora faz voltar a entrar, que o usuario nunca viu) + inativo →
@@ -1120,10 +1127,24 @@ class ConcursoBot:
                 - inativo (e nao 'seguindo') → atualiza silencioso
                 - caso contrario → notifica ATUALIZACAO
 
+        Linha que volta a entrar (SPEC-005, R-130): o usuario nunca viu a
+        linha que foi filtrada, entao ela sai como NOVO quando passa a
+        entrar, e so uma vez. Item avaliado pelo teto reescreve a decisao da
+        linha em toda rodada, e basta. Item de porta sem `regiao` nao avalia
+        o teto e, em regra, nao reescreve a decisao gravada; a unica
+        excecao e a recusa que o proprio filtro de cargo gravou
+        (`motivo_filtro='nenhum_cargo_aceito'`), que ele desfaz ao passar,
+        gravando `elegibilidade='elegivel'`. Recusa do teto ele nao desfaz:
+        a pagina de cargo nao sabe se o concurso passaria no corte.
+
         Card de concurso (SPEC-003, secao 3.4): as duas linhas que notificam
         entregam o card a ``_enviar_card_de_concurso``, que o retem — e aqui
         devolve ``'skip'`` — quando a escrita nao gravou (R-102) ou quando o
-        concurso ja recebeu no dia o limite de cards (R-95 e R-96).
+        concurso ja recebeu no dia o limite de cards (R-95 e R-96). Com
+        filtro de cargo e algum cargo aceito, os dois cards ganham a linha
+        de cargo (``_linha_de_cargos``), logo depois do Status, com os nomes
+        que passaram; sem filtro ou sem cargo aceito a linha e vazia e o
+        card sai identico ao de hoje (SPEC-005, R-125).
 
         Returns:
             'novo' | 'atualizado' | 'skip' — para contabilidade do ciclo. Card
