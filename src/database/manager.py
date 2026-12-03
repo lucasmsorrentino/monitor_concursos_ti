@@ -393,6 +393,11 @@ class DatabaseManager:
                 cursor.execute("ALTER TABLE editais ADD COLUMN elegibilidade TEXT")
             if "motivo_filtro" not in column_names:
                 cursor.execute("ALTER TABLE editais ADD COLUMN motivo_filtro TEXT")
+            # Nomes de cargo que a porta devolveu (SPEC-005, R-121). NULL e
+            # ausencia ("a porta nao informou"); lista vazia e outro estado,
+            # gravado como texto. Aditiva e sem backfill, como o v6.
+            if "cargos" not in column_names:
+                cursor.execute("ALTER TABLE editais ADD COLUMN cargos TEXT")
 
             self.conn.commit()
             self._abrir_unicidade(cursor)
@@ -499,6 +504,7 @@ class DatabaseManager:
                 salario_teto REAL,
                 elegibilidade TEXT,
                 motivo_filtro TEXT,
+                cargos TEXT,
                 ultima_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
@@ -528,6 +534,7 @@ class DatabaseManager:
                 salario_teto REAL,
                 elegibilidade TEXT,
                 motivo_filtro TEXT,
+                cargos TEXT,
                 ultima_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(area, nome)
             )
