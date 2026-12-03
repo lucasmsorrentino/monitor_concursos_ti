@@ -1133,6 +1133,9 @@ class ConcursoBot:
             """
             if self.dry_run:
                 return 0
+            # O cargo vem do item, nao de `colunas_v6`: as tres portas do PCI
+            # o trazem, e so a do MCP e avaliada. Porta sem a chave (o Gran)
+            # passa `None`, que grava a ausencia e preserva o que ja esta.
             return self.db.atualizar_concurso(
                 nome_raw, status_raw, link,
                 url_indice=url_indice,
@@ -1141,6 +1144,7 @@ class ConcursoBot:
                 fase=fase_para_gravar,
                 fonte=fonte,
                 pci_id=pci_id,
+                cargos=dados.get("cargos"),
                 **colunas_v6,
             )
 
