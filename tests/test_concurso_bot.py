@@ -3,10 +3,16 @@
 Foco no orquestrador — todos os subsistemas (scraper, IA, DB, notifier,
 callback processor) sao substituidos por mocks para verificar o fluxo
 de decisao por bloco.
+
+As excecoes dizem isso na docstring da classe: umas poucas rodam sobre o
+banco de verdade (`_banco_de_verdade`) e, na porta do MCP, uma roda com o
+scraper de verdade lendo a resposta do servidor gravada em
+tests/fixtures/pci_mcp/, com so a rede dublada.
 """
 import logging
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -3019,6 +3025,214 @@ class TestCardDeLinhaNaoGravada:
         # Houve concurso que nao chegou ao usuario: a rodada nao diz que nao
         # achou nada relevante.
         mock_deps["notifier"].notificar.assert_not_called()
+
+
+class TestCargosDaPortaAteALinha:
+    """O nome de cargo que a porta devolveu chega a linha do banco (SPEC-005, R-124).
+
+    Pelo banco de verdade: prova-se o que ficou gravado, lido de volta pela
+    interface do banco. O Gran nao informa cargo, e isso nao e falha: a
+    linha nasce sem cargo e a rodada segue sem erro nem aviso.
+    """
+
+    NOME = "Prefeitura de Teste - SC"
+    # Medidos do servidor do PCI em 02/12/2026; fora de ordem alfabetica.
+    CARGOS = ["PROFESSOR - SOCIOLOGIA", "DOCENTE - ARTES VISUAIS", "ARTESAO"]
+    LINK = "https://www.pciconcursos.com.br/noticias/prefeitura-teste"
+
+    def _rodada(self, mock_deps, base_config, mocker, tmp_path, caplog):
+        """Uma rodada sobre o banco de verdade; devolve o bot e a linha gravada."""
+        _banco_de_verdade(mocker, tmp_path)
+        mock_deps["notifier"].notificar.return_value = True
+        mock_deps["notifier"].notificar_concurso.return_value = True
+
+        bot = ConcursoBot(base_config)
+        try:
+            with caplog.at_level("WARNING", logger="ConcursoBot"):
+                bot.executar()
+            return bot, bot.db.buscar_registro(self.NOME)
+        finally:
+            bot.db.fechar_conexao()
+
+    def test_porta_sem_cargo_grava_ausencia_e_nao_registra_falha(
+        self, mock_deps, base_config, mocker, tmp_path, caplog
+    ):
+        """O Gran nao informa cargo: a linha nasce sem cargo, e nada registra falha.
+
+        Sem cargo e ausencia (`None`), nao lista vazia: o Gran nao disse que
+        nao havia cargo, nao disse nada sobre cargo.
+        """
+        mock_deps["scraper"].capturar_concursos.return_value = ["<h3>bloco</h3>"]
+        mock_deps["ai"].extrair_dados.return_value = {
+            "ignorar": False, "nome": self.NOME, "status": "edital publicado",
+            "link": "https://example.com/prefeitura-teste",
+            "data_fim_inscricao": _amanha(), "data_referencia": None,
+            "fase": "inscricoes_abertas",
+        }
+
+        bot, registro = self._rodada(mock_deps, base_config, mocker, tmp_path, caplog)
+
+        assert registro is not None
+        assert registro["cargos"] is None
+        assert bot.falhou is False
+        # O card sai como hoje.
+        cards = _cards(mock_deps)
+        assert len(cards) == 1 and "NOVO CONCURSO" in cards[0][1]
+        # Nem erro nem aviso na rodada.
+        problemas = [
+            r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING
+        ]
+        assert problemas == []
+
+    @pytest.mark.parametrize(
+        "porta", ["pagina_de_cargo", "servidor_mcp", "lista_nacional"]
+    )
+    def test_cargo_que_a_porta_devolveu_chega_a_linha(
+        self, mock_deps, base_config, mocker, tmp_path, caplog, porta
+    ):
+        """Nas tres portas do PCI, a lista do item e a lista da linha."""
+        mock_deps["scraper"].capturar_concursos.return_value = []
+        item = {
+            "ignorar": False, "nome": self.NOME, "status": "Concurso aberto",
+            "link": self.LINK, "fase": "inscricoes_abertas",
+            "data_fim_inscricao": _amanha(), "data_referencia": None,
+            "cargos": list(self.CARGOS),
+        }
+
+        if porta == "pagina_de_cargo":
+            pci_cls = mocker.patch("src.core.bot.PciScraper")
+            pci_cls.return_value.capturar_concursos.return_value = [
+                {**item, "pci_id": "296538", "uf": "SC", "fonte": "pci"}
+            ]
+            pci_cls.return_value.enriquecer.side_effect = lambda i: i
+            base_config["pci_slugs"] = ["professor"]
+        elif porta == "servidor_mcp":
+            mcp_cls = mocker.patch("src.core.bot.PciMcpScraper")
+            mcp = mcp_cls.return_value
+            mcp.url = URL_SERVIDOR
+            mcp.capturar_concursos.return_value = [{
+                **item, "pci_id": "296538", "uf": "SC", "fonte": "pci_mcp",
+                "regiao": "SUL", "cargos_total": 49,
+                "vagas_salario": "10 vagas até R$ 5.000,00",
+                "termos_origem": ["professor"],
+            }]
+            base_config["pci_mcp"] = True
+            base_config["pci_mcp_cargos"] = ["professor"]
+        else:
+            nacional_cls = mocker.patch("src.core.bot.PciNacionalScraper")
+            nacional = nacional_cls.return_value
+            nacional.url = "https://www.pciconcursos.com.br/concursos/nacional/"
+            nacional.capturar_concursos.return_value = [{
+                **item, "pci_id": None, "uf": None, "nivel": "Superior",
+                "vagas": "10 vagas", "inicio_inscricao": None,
+                "fonte": "pci_nacional",
+            }]
+            nacional.detalhar.side_effect = lambda i: i
+            nacional.bloco_para_ia.side_effect = lambda i: f"<h3>{i['nome']}</h3>"
+            mock_deps["ai"].extrair_dados.return_value = {
+                "ignorar": False, "nome": self.NOME, "status": "Concurso aberto",
+            }
+            base_config["pci_nacional"] = True
+
+        _, registro = self._rodada(mock_deps, base_config, mocker, tmp_path, caplog)
+
+        assert registro is not None
+        assert registro["cargos"] == self.CARGOS
+
+
+class TestAcordoDaChaveDeCargoEntreAPortaMcpEAEscrita:
+    """A chave de cargo que a porta do MCP escreve e a que a escrita le (R-124).
+
+    `TestCargosDaPortaAteALinha` escreve o item a mao, ja com a chave
+    `cargos`: prova o encanamento, nao o acordo de nomes entre as duas pontas.
+    Se a porta passasse a gravar o cargo sob outro nome, o teste da porta
+    seguiria verde (afirma a chave dele), o do bot tambem (planta a chave que
+    espera), e a producao gravaria ausencia de cargo em todo concurso, calada.
+
+    Aqui ninguem escreve o item. Ele sai do `PciMcpScraper` de verdade, que le
+    a resposta gravada do servidor em `tests/fixtures/pci_mcp/`, e segue pela
+    rodada ate a linha do banco de verdade. Na porta, a rede e a unica
+    fronteira dublada. Vale em todo caminho da rodada: item que vira card ou
+    que e gravado em silencio leva o cargo do mesmo jeito.
+    """
+
+    # Resposta real do servidor para o termo "analista de sistemas",
+    # capturada em 23/11/2026: nove concursos, JSON direto no corpo.
+    RESPOSTA_GRAVADA = (
+        Path(__file__).parent / "fixtures" / "pci_mcp"
+        / "tools_call_analista_de_sistemas.json"
+    )
+    # pci_id -> (nome do item, cargos da linha). Lidos a mao da resposta
+    # gravada, um a um; nenhum sai do mapeador.
+    LINHAS = {
+        "295546": ("Prefeitura de Santa Luzia - MG", ["ANALISTA DE SISTEMAS"]),
+        "296158": (
+            "DPDF - Defensoria Pública do Distrito Federal - DF",
+            [
+                "ANALISTA DE APOIO À ASSISTÊNCIA JUDICIÁRIA"
+                " - INFORMÁTICA - DESENVOLVIMENTO DE SISTEMAS"
+            ],
+        ),
+        "296654": ("Prefeitura de Italva - RJ", ["ANALISTA DE SISTEMAS"]),
+        "296373": (
+            "Prefeitura da Estância Turística de Guaratinguetá - SP",
+            ["ANALISTA DE SISTEMAS"],
+        ),
+        "296537": (
+            "CETESB - Companhia Ambiental do Estado de São Paulo - SP",
+            ["ANALISTA DE TECNOLOGIA DA INFORMAÇÃO - SISTEMAS"],
+        ),
+        "296594": (
+            "Banestes - Banco do Estado do Espírito Santo - ES",
+            [
+                "ANALISTA DE TECNOLOGIA DA INFORMAÇÃO"
+                " - DESENVOLVIMENTO DE SISTEMAS"
+            ],
+        ),
+        "296303": (
+            "UFMS - Fundação Universidade Federal de Mato Grosso do Sul - MS",
+            [
+                "ANALISTA DE TECNOLOGIA DA INFORMAÇÃO"
+                " - SISTEMAS EMBARCADOS E IOT"
+            ],
+        ),
+        "294732": (
+            "Câmara de Unaí - MG",
+            ["ANALISTA DE ATIVIDADES DA SECRETARIA - ANALISTA DE SISTEMAS"],
+        ),
+        # Nacional: sem UF, o nome do item e so o titulo.
+        "296157": (
+            "TRF3 - Tribunal Regional Federal da 3ª Região",
+            ["ANALISTA JUDICIÁRIO - ANÁLISE DE SISTEMAS DE INFORMAÇÃO"],
+        ),
+    }
+
+    def test_cargo_do_servidor_chega_a_linha_pela_porta_do_mcp(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Cada concurso da resposta gravada fica com o cargo que o servidor lhe deu."""
+        corpo = self.RESPOSTA_GRAVADA.read_text(encoding="utf-8")
+        mocker.patch(
+            "src.scrapers.pci_mcp_scraper.requests.post",
+            return_value=SimpleNamespace(status_code=200, text=corpo),
+        )
+        _banco_de_verdade(mocker, tmp_path)
+        mock_deps["scraper"].capturar_concursos.return_value = []
+        mock_deps["notifier"].notificar.return_value = True
+        mock_deps["notifier"].notificar_concurso.return_value = True
+        base_config["pci_mcp"] = True
+        base_config["pci_mcp_cargos"] = ["analista de sistemas"]
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+
+            for pci_id, (nome, cargos) in self.LINHAS.items():
+                registro = bot.db.buscar_registro(nome, pci_id=pci_id)
+                assert registro is not None, f"o concurso {pci_id} nao foi gravado"
+                assert registro["cargos"] == cargos, f"concurso {pci_id}"
+        finally:
+            bot.db.fechar_conexao()
 
 
 class TestFreioDeRenotificacao:

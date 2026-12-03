@@ -1083,6 +1083,12 @@ class ConcursoBot:
         `filtro_salarial` desligado a decisao e sempre `filtro_desligado` e
         nada muda para o usuario.
 
+        O cargo que a porta devolveu (`cargos` do item) vai para a escrita em
+        toda gravacao, nas tres portas do PCI, avaliado ou nao (SPEC-005,
+        R-124). Porta sem a chave, como o Gran, grava ausencia, e isso nao e
+        falha: nenhum erro nem aviso por isso. So o encanamento: o card nao
+        muda (R-125).
+
         Matriz:
             - estado 'ignorado' → skip total (nem atualiza DB, nem avalia)
             - item avaliado e filtrado → salva silencioso com
@@ -1133,6 +1139,9 @@ class ConcursoBot:
             """
             if self.dry_run:
                 return 0
+            # O cargo vem do item, nao de `colunas_v6`: as tres portas do PCI
+            # o trazem, e so a do MCP e avaliada. Porta sem a chave (o Gran)
+            # passa `None`, que grava a ausencia e preserva o que ja esta.
             return self.db.atualizar_concurso(
                 nome_raw, status_raw, link,
                 url_indice=url_indice,
@@ -1141,6 +1150,7 @@ class ConcursoBot:
                 fase=fase_para_gravar,
                 fonte=fonte,
                 pci_id=pci_id,
+                cargos=dados.get("cargos"),
                 **colunas_v6,
             )
 

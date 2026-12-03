@@ -39,6 +39,88 @@ COLUNAS_NOVAS_V6 = {
     "elegibilidade", "motivo_filtro",
 }
 
+# Oracle do schema atual: o v6 mais a coluna de cargo (SPEC-005, R-121).
+COLUNAS_ATUAIS = COLUNAS_V6 | {"cargos"}
+
+# As 19 colunas que o banco de producao tem hoje, antes da coluna de cargo.
+COLUNAS_DO_SCHEMA_ANTERIOR = {
+    "id", "area", "nome", "status", "link",
+    "data_fim_inscricao", "status_hash", "fase", "estado_usuario",
+    "fonte", "pci_id",
+    "uf", "regiao", "esfera", "cargos_total", "salario_teto",
+    "elegibilidade", "motivo_filtro",
+    "ultima_atualizacao",
+}
+
+# Nomes de cargo medidos do servidor do PCI em 02/12/2026. A ordem e de
+# proposito a oposta da alfabetica: lista que voltasse ordenada nao e a que
+# entrou.
+CARGOS_MEDIDOS = ["PROFESSOR - SOCIOLOGIA", "DOCENTE - ARTES VISUAIS", "ARTESAO"]
+
+
+def _colunas_de(db_path) -> list[tuple]:
+    """As linhas de `PRAGMA table_info(editais)`, lidas direto no arquivo."""
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute("PRAGMA table_info(editais)").fetchall()
+    finally:
+        conn.close()
+
+
+def _criar_banco_do_schema_anterior(db_path):
+    """Monta a mao o banco como o schema de hoje o deixa: sem coluna de cargo.
+
+    Tres linhas, duas da area TI e uma da EDUCACAO, com a hora de atualizacao
+    fixada: e com ela que o teste confere que abrir o banco nao mexe nelas.
+    """
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE editais (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            area TEXT NOT NULL,
+            nome TEXT NOT NULL,
+            status TEXT NOT NULL,
+            link TEXT,
+            data_fim_inscricao TEXT,
+            status_hash TEXT,
+            fase TEXT,
+            estado_usuario TEXT NOT NULL DEFAULT 'ativo',
+            fonte TEXT,
+            pci_id TEXT,
+            uf TEXT,
+            regiao TEXT,
+            esfera TEXT,
+            cargos_total INTEGER,
+            salario_teto REAL,
+            elegibilidade TEXT,
+            motivo_filtro TEXT,
+            ultima_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX idx_editais_identidade"
+        " ON editais(area, nome, COALESCE(pci_id, ''))"
+    )
+    conn.executemany(
+        "INSERT INTO editais (area, nome, status, link, fonte, pci_id, fase,"
+        " data_fim_inscricao, uf, cargos_total, elegibilidade, ultima_atualizacao)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("TI", "SEFIN RO", "edital publicado", "https://x/sefin-ro", "pci",
+             "296538", "edital_publicado", "2026-12-31", "RO", 49, "elegivel",
+             "2026-11-20 03:00:00"),
+            ("TI", "TRF1", "previsto", "https://x/trf1", "gran", None,
+             "previsto", None, None, None, None, "2026-11-21 03:00:00"),
+            ("EDUCACAO", "SEFIN RO", "previsto", "https://x/sefin-ro-ed", "pci",
+             "296538", "previsto", None, "RO", 49, "elegivel",
+             "2026-11-22 03:00:00"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
 
 def _criar_banco_v5(db_path):
     """Monta a mao um banco no formato que o v5 deixava, com duas linhas."""
@@ -86,7 +168,7 @@ class TestSchemaCreation:
 
         cursor.execute("PRAGMA table_info(editais)")
         columns = {row[1] for row in cursor.fetchall()}
-        assert columns == COLUNAS_V6
+        assert columns == COLUNAS_ATUAIS
         conn.close()
 
     def test_primary_key_is_autoincrement_id(self, db_path):
@@ -328,8 +410,193 @@ class TestSchemaV6:
 
         # Da segunda para a terceira abertura nenhuma coluna muda...
         assert colunas_por_abertura[1] == colunas_por_abertura[2]
-        # ...e o conjunto final e exatamente o do v6, completo.
-        assert colunas_por_abertura[2] == COLUNAS_V6
+        # ...e o conjunto final e exatamente o do schema atual, completo.
+        assert colunas_por_abertura[2] == COLUNAS_ATUAIS
+
+
+class TestColunaDeCargos:
+    """A coluna que guarda os nomes de cargo que a porta devolveu (SPEC-005, R-121).
+
+    Aditiva e idempotente, no molde das treze colunas anteriores: entra pelo
+    `ALTER TABLE` guardado por `PRAGMA table_info`, nunca por recriar tabela.
+    """
+
+    def test_coluna_de_cargo_nasce_em_banco_novo(self, db_path):
+        DatabaseManager(area="TI", db_path=db_path).fechar_conexao()
+
+        # Linha de PRAGMA table_info: (cid, nome, tipo, notnull, padrao, pk).
+        cargo = next((c for c in _colunas_de(db_path) if c[1] == "cargos"), None)
+        assert cargo is not None
+        # Aceita NULL: a ausencia de cargo e NULL, e sem isso o estado some.
+        assert cargo[3] == 0
+
+    @pytest.mark.parametrize("formato_antigo", [None, "v5_com_unicidade_de_tabela"])
+    def test_migracao_de_cargo_e_idempotente(self, db_path, caplog, formato_antigo):
+        """`_ensure_schema` duas vezes seguidas: a coluna existe uma vez, sem erro.
+
+        O erro de migracao nao levanta: `_ensure_schema` o engole e deixa no
+        log. Sem a guarda do `PRAGMA table_info`, a segunda passada tenta
+        acrescentar a coluna de novo e o SQLite recusa — e so o log conta.
+        O formato do v5 cobre o caminho que recria a tabela (unicidade do v7):
+        a tabela nova tem de ter a coluna, ou a copia falha.
+        """
+        if formato_antigo:
+            _criar_banco_v5(db_path)
+
+        with caplog.at_level("ERROR", logger="DatabaseManager"):
+            db = DatabaseManager(area="TI", db_path=db_path)
+            db._ensure_schema()
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert erros == []
+
+        nomes = [c[1] for c in _colunas_de(db_path)]
+        assert nomes.count("cargos") == 1
+        assert set(nomes) == COLUNAS_ATUAIS
+        db.fechar_conexao()
+
+    def test_banco_do_schema_anterior_migra_sem_perder_linha(self, db_path):
+        _criar_banco_do_schema_anterior(db_path)
+        db = DatabaseManager(area="TI", db_path=db_path)
+
+        # Nenhuma coluna a menos, e uma so a mais.
+        nomes = {c[1] for c in _colunas_de(db_path)}
+        assert COLUNAS_DO_SCHEMA_ANTERIOR <= nomes
+        assert nomes == COLUNAS_ATUAIS
+
+        # O mesmo numero de linhas, contado direto no arquivo.
+        conn = sqlite3.connect(db_path)
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM editais").fetchone()[0] == 3
+        finally:
+            conn.close()
+
+        # A linha antiga fica com ausencia de cargo. Sem backfill: nada mais
+        # nela muda, nem a hora da ultima atualizacao.
+        sefin = db.buscar_registro("SEFIN RO", pci_id="296538")
+        trf1 = db.buscar_registro("TRF1")
+        assert sefin is not None
+        assert trf1 is not None
+        assert sefin["cargos"] is None
+        assert trf1["cargos"] is None
+        assert sefin["ultima_atualizacao"] == "2026-11-20 03:00:00"
+        assert trf1["ultima_atualizacao"] == "2026-11-21 03:00:00"
+        assert (sefin["uf"], sefin["cargos_total"], sefin["elegibilidade"]) == (
+            "RO", 49, "elegivel",
+        )
+        assert (trf1["fonte"], trf1["fase"], trf1["data_fim_inscricao"]) == (
+            "gran", "previsto", None,
+        )
+        db.fechar_conexao()
+
+    # --- Escrita e leitura: os tres estados ---
+
+    @pytest.mark.parametrize(
+        "cargo_gravado", [["PROFESSOR - SOCIOLOGIA"], []],
+        ids=["lista_com_nomes", "lista_vazia"],
+    )
+    def test_atualizar_concurso_sem_o_argumento_novo_grava_como_hoje(
+        self, db, cargo_gravado
+    ):
+        """A chamada de hoje, sem o argumento novo, produz a linha de hoje.
+
+        Insercao nasce sem cargo, e sem cargo e ausencia (NULL), nao lista
+        vazia. Atualizacao sobre linha que ja tem cargo nao o apaga: e o
+        padrao seguro do `cargos_total`, `None` preserva o que esta gravado.
+        """
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                              cargos_total=42)
+        reg = db.buscar_registro("SEFAZ SC")
+        assert reg["cargos"] is None
+        assert reg["cargos_total"] == 42
+
+        db.atualizar_concurso("SEFAZ SC", "inscricoes abertas", "https://x/sefaz-sc",
+                              cargos=cargo_gravado)
+        db.atualizar_concurso("SEFAZ SC", "inscricoes encerradas", "https://x/sefaz-sc")
+        reg = db.buscar_registro("SEFAZ SC")
+        assert reg["status"] == "inscricoes encerradas"
+        assert reg["cargos"] == cargo_gravado
+
+    def test_cargos_voltam_na_ordem_que_entraram(self, db):
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                              cargos=CARGOS_MEDIDOS)
+
+        assert db.buscar_registro("SEFAZ SC")["cargos"] == CARGOS_MEDIDOS
+
+    def test_lista_nova_da_porta_substitui_a_anterior(self, db):
+        """A lista gravada e a que a porta devolveu, nao a primeira que chegou.
+
+        Como o `cargos_total`: valor novo vence o velho; so `None` preserva.
+        """
+        db.atualizar_concurso("SEFAZ SC", "v1", "https://x/sefaz-sc",
+                              cargos=["PROFESSOR - SOCIOLOGIA", "ARTESAO"])
+        db.atualizar_concurso("SEFAZ SC", "v2", "https://x/sefaz-sc",
+                              cargos=["DOCENTE - ARTES VISUAIS"])
+
+        assert db.buscar_registro("SEFAZ SC")["cargos"] == ["DOCENTE - ARTES VISUAIS"]
+
+    def test_lista_vazia_nao_e_a_mesma_coisa_que_ausencia(self, db_path):
+        """«A porta informou e nao havia nenhum» nao e «a porta nao informou».
+
+        O filtro da area vive dessa diferenca: a primeira e «nada casou», a
+        segunda e «nao se aplica» (SPEC-005, R-122 e R-124).
+        """
+        db = DatabaseManager(area="TI", db_path=db_path)
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                              cargos=[])
+        db.atualizar_concurso("SEFIN RO", "edital publicado", "https://x/sefin-ro")
+        db.fechar_conexao()
+
+        # Reabre o banco: a diferenca tem de estar gravada, nao em memoria.
+        db = DatabaseManager(area="TI", db_path=db_path)
+        try:
+            vazia = db.buscar_registro("SEFAZ SC")["cargos"]
+            ausencia = db.buscar_registro("SEFIN RO")["cargos"]
+        finally:
+            db.fechar_conexao()
+
+        assert vazia == []
+        assert vazia is not None
+        assert ausencia is None
+
+    def test_cargo_que_nao_e_lista_de_nomes_nao_derruba_a_linha_e_avisa(
+        self, db, caplog
+    ):
+        """Dado ilegivel nao custa o concurso: a linha entra, sem cargo.
+
+        Sem cargo e o estado conservador — o card sai como sai hoje — e o
+        aviso nomeia a linha, para o erro nao virar silencio.
+        """
+        with caplog.at_level("WARNING", logger="DatabaseManager"):
+            id_ = db.atualizar_concurso(
+                "SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                cargos="PROFESSOR - SOCIOLOGIA",
+            )
+
+        reg = db.buscar_registro("SEFAZ SC")
+        assert reg is not None
+        assert reg["id"] == id_
+        assert reg["cargos"] is None
+        assert any(
+            "SEFAZ SC" in r.getMessage()
+            for r in caplog.records if r.levelno >= logging.WARNING
+        )
+
+    def test_cargo_ilegivel_na_coluna_le_como_ausencia_e_avisa(self, db, caplog):
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc")
+        # Texto que esta interface nunca grava: so arquivo corrompido explica.
+        db.conn.execute("UPDATE editais SET cargos = 'nao e lista' WHERE nome = 'SEFAZ SC'")
+        db.conn.commit()
+
+        with caplog.at_level("WARNING", logger="DatabaseManager"):
+            reg = db.buscar_registro("SEFAZ SC")
+
+        assert reg is not None
+        assert reg["nome"] == "SEFAZ SC"
+        assert reg["cargos"] is None
+        assert any(
+            "SEFAZ SC" in r.getMessage()
+            for r in caplog.records if r.levelno >= logging.WARNING
+        )
 
 
 class TestEstadoUsuario:
@@ -1986,6 +2253,13 @@ LINHA_TRF1_ANTIGA = {
     "ultima_atualizacao": "2026-08-08 03:00:00",
 }
 
+# As mesmas linhas, lidas depois de abrir o banco no schema atual: so ganham
+# a coluna de cargo, com ausencia e sem backfill (SPEC-005, R-122). O literal
+# de cima nao pode ganhar a chave: ele tambem planta a linha no banco antigo,
+# onde a coluna nao existe.
+LINHA_IFSP_MIGRADA = {**LINHA_IFSP_ANTIGA, "cargos": None}
+LINHA_TRF1_MIGRADA = {**LINHA_TRF1_ANTIGA, "cargos": None}
+
 
 def _criar_banco_com_unique_area_nome(db_path):
     """Banco no formato v6, com o UNIQUE(area, nome) de tabela.
@@ -2041,8 +2315,8 @@ class TestMigracaoDaUnicidade:
 
         db = DatabaseManager(area="TI", db_path=db_path)
         try:
-            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_ANTIGA
-            assert db.buscar_registro("TRF1") == LINHA_TRF1_ANTIGA
+            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_MIGRADA
+            assert db.buscar_registro("TRF1") == LINHA_TRF1_MIGRADA
             assert db.contar_por_fonte("pci_mcp") == 1
             assert db.contar_por_fonte("gran") == 1
         finally:
@@ -2060,7 +2334,7 @@ class TestMigracaoDaUnicidade:
             id_tecnico = _gravar_tecnico(db)
 
             assert id_tecnico == 4
-            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_ANTIGA
+            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_MIGRADA
         finally:
             db.fechar_conexao()
 
