@@ -39,6 +39,83 @@ COLUNAS_NOVAS_V6 = {
     "elegibilidade", "motivo_filtro",
 }
 
+# Oracle do schema atual: o v6 mais a coluna de cargo (SPEC-005, R-121).
+COLUNAS_ATUAIS = COLUNAS_V6 | {"cargos"}
+
+# As 19 colunas que o banco de producao tem hoje, antes da coluna de cargo.
+COLUNAS_DO_SCHEMA_ANTERIOR = {
+    "id", "area", "nome", "status", "link",
+    "data_fim_inscricao", "status_hash", "fase", "estado_usuario",
+    "fonte", "pci_id",
+    "uf", "regiao", "esfera", "cargos_total", "salario_teto",
+    "elegibilidade", "motivo_filtro",
+    "ultima_atualizacao",
+}
+
+
+def _colunas_de(db_path) -> list[tuple]:
+    """As linhas de `PRAGMA table_info(editais)`, lidas direto no arquivo."""
+    conn = sqlite3.connect(db_path)
+    try:
+        return conn.execute("PRAGMA table_info(editais)").fetchall()
+    finally:
+        conn.close()
+
+
+def _criar_banco_do_schema_anterior(db_path):
+    """Monta a mao o banco como o schema de hoje o deixa: sem coluna de cargo.
+
+    Tres linhas, duas da area TI e uma da EDUCACAO, com a hora de atualizacao
+    fixada: e com ela que o teste confere que abrir o banco nao mexe nelas.
+    """
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE editais (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            area TEXT NOT NULL,
+            nome TEXT NOT NULL,
+            status TEXT NOT NULL,
+            link TEXT,
+            data_fim_inscricao TEXT,
+            status_hash TEXT,
+            fase TEXT,
+            estado_usuario TEXT NOT NULL DEFAULT 'ativo',
+            fonte TEXT,
+            pci_id TEXT,
+            uf TEXT,
+            regiao TEXT,
+            esfera TEXT,
+            cargos_total INTEGER,
+            salario_teto REAL,
+            elegibilidade TEXT,
+            motivo_filtro TEXT,
+            ultima_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX idx_editais_identidade"
+        " ON editais(area, nome, COALESCE(pci_id, ''))"
+    )
+    conn.executemany(
+        "INSERT INTO editais (area, nome, status, link, fonte, pci_id, fase,"
+        " data_fim_inscricao, uf, cargos_total, elegibilidade, ultima_atualizacao)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            ("TI", "SEFIN RO", "edital publicado", "https://x/sefin-ro", "pci",
+             "296538", "edital_publicado", "2026-12-31", "RO", 49, "elegivel",
+             "2026-11-20 03:00:00"),
+            ("TI", "TRF1", "previsto", "https://x/trf1", "gran", None,
+             "previsto", None, None, None, None, "2026-11-21 03:00:00"),
+            ("EDUCACAO", "SEFIN RO", "previsto", "https://x/sefin-ro-ed", "pci",
+             "296538", "previsto", None, "RO", 49, "elegivel",
+             "2026-11-22 03:00:00"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+
 
 def _criar_banco_v5(db_path):
     """Monta a mao um banco no formato que o v5 deixava, com duas linhas."""
@@ -86,7 +163,7 @@ class TestSchemaCreation:
 
         cursor.execute("PRAGMA table_info(editais)")
         columns = {row[1] for row in cursor.fetchall()}
-        assert columns == COLUNAS_V6
+        assert columns == COLUNAS_ATUAIS
         conn.close()
 
     def test_primary_key_is_autoincrement_id(self, db_path):
@@ -328,8 +405,83 @@ class TestSchemaV6:
 
         # Da segunda para a terceira abertura nenhuma coluna muda...
         assert colunas_por_abertura[1] == colunas_por_abertura[2]
-        # ...e o conjunto final e exatamente o do v6, completo.
-        assert colunas_por_abertura[2] == COLUNAS_V6
+        # ...e o conjunto final e exatamente o do schema atual, completo.
+        assert colunas_por_abertura[2] == COLUNAS_ATUAIS
+
+
+class TestColunaDeCargos:
+    """A coluna que guarda os nomes de cargo que a porta devolveu (SPEC-005, R-121).
+
+    Aditiva e idempotente, no molde das treze colunas anteriores: entra pelo
+    `ALTER TABLE` guardado por `PRAGMA table_info`, nunca por recriar tabela.
+    """
+
+    def test_coluna_de_cargo_nasce_em_banco_novo(self, db_path):
+        DatabaseManager(area="TI", db_path=db_path).fechar_conexao()
+
+        # Linha de PRAGMA table_info: (cid, nome, tipo, notnull, padrao, pk).
+        cargo = next((c for c in _colunas_de(db_path) if c[1] == "cargos"), None)
+        assert cargo is not None
+        # Aceita NULL: a ausencia de cargo e NULL, e sem isso o estado some.
+        assert cargo[3] == 0
+
+    @pytest.mark.parametrize("formato_antigo", [None, "v5_com_unicidade_de_tabela"])
+    def test_migracao_de_cargo_e_idempotente(self, db_path, caplog, formato_antigo):
+        """`_ensure_schema` duas vezes seguidas: a coluna existe uma vez, sem erro.
+
+        O erro de migracao nao levanta: `_ensure_schema` o engole e deixa no
+        log. Sem a guarda do `PRAGMA table_info`, a segunda passada tenta
+        acrescentar a coluna de novo e o SQLite recusa — e so o log conta.
+        O formato do v5 cobre o caminho que recria a tabela (unicidade do v7):
+        a tabela nova tem de ter a coluna, ou a copia falha.
+        """
+        if formato_antigo:
+            _criar_banco_v5(db_path)
+
+        with caplog.at_level("ERROR", logger="DatabaseManager"):
+            db = DatabaseManager(area="TI", db_path=db_path)
+            db._ensure_schema()
+        erros = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+        assert erros == []
+
+        nomes = [c[1] for c in _colunas_de(db_path)]
+        assert nomes.count("cargos") == 1
+        assert set(nomes) == COLUNAS_ATUAIS
+        db.fechar_conexao()
+
+    def test_banco_do_schema_anterior_migra_sem_perder_linha(self, db_path):
+        _criar_banco_do_schema_anterior(db_path)
+        db = DatabaseManager(area="TI", db_path=db_path)
+
+        # Nenhuma coluna a menos, e uma so a mais.
+        nomes = {c[1] for c in _colunas_de(db_path)}
+        assert COLUNAS_DO_SCHEMA_ANTERIOR <= nomes
+        assert nomes == COLUNAS_ATUAIS
+
+        # O mesmo numero de linhas, contado direto no arquivo.
+        conn = sqlite3.connect(db_path)
+        try:
+            assert conn.execute("SELECT COUNT(*) FROM editais").fetchone()[0] == 3
+        finally:
+            conn.close()
+
+        # A linha antiga fica com ausencia de cargo. Sem backfill: nada mais
+        # nela muda, nem a hora da ultima atualizacao.
+        sefin = db.buscar_registro("SEFIN RO", pci_id="296538")
+        trf1 = db.buscar_registro("TRF1")
+        assert sefin is not None
+        assert trf1 is not None
+        assert sefin["cargos"] is None
+        assert trf1["cargos"] is None
+        assert sefin["ultima_atualizacao"] == "2026-11-20 03:00:00"
+        assert trf1["ultima_atualizacao"] == "2026-11-21 03:00:00"
+        assert (sefin["uf"], sefin["cargos_total"], sefin["elegibilidade"]) == (
+            "RO", 49, "elegivel",
+        )
+        assert (trf1["fonte"], trf1["fase"], trf1["data_fim_inscricao"]) == (
+            "gran", "previsto", None,
+        )
+        db.fechar_conexao()
 
 
 class TestEstadoUsuario:
@@ -1986,6 +2138,13 @@ LINHA_TRF1_ANTIGA = {
     "ultima_atualizacao": "2026-08-08 03:00:00",
 }
 
+# As mesmas linhas, lidas depois de abrir o banco no schema atual: so ganham
+# a coluna de cargo, com ausencia e sem backfill (SPEC-005, R-122). O literal
+# de cima nao pode ganhar a chave: ele tambem planta a linha no banco antigo,
+# onde a coluna nao existe.
+LINHA_IFSP_MIGRADA = {**LINHA_IFSP_ANTIGA, "cargos": None}
+LINHA_TRF1_MIGRADA = {**LINHA_TRF1_ANTIGA, "cargos": None}
+
 
 def _criar_banco_com_unique_area_nome(db_path):
     """Banco no formato v6, com o UNIQUE(area, nome) de tabela.
@@ -2041,8 +2200,8 @@ class TestMigracaoDaUnicidade:
 
         db = DatabaseManager(area="TI", db_path=db_path)
         try:
-            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_ANTIGA
-            assert db.buscar_registro("TRF1") == LINHA_TRF1_ANTIGA
+            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_MIGRADA
+            assert db.buscar_registro("TRF1") == LINHA_TRF1_MIGRADA
             assert db.contar_por_fonte("pci_mcp") == 1
             assert db.contar_por_fonte("gran") == 1
         finally:
@@ -2060,7 +2219,7 @@ class TestMigracaoDaUnicidade:
             id_tecnico = _gravar_tecnico(db)
 
             assert id_tecnico == 4
-            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_ANTIGA
+            assert db.buscar_registro("", pci_id=IFSP_SUBSTITUTO_PCI) == LINHA_IFSP_MIGRADA
         finally:
             db.fechar_conexao()
 
