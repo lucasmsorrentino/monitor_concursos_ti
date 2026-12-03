@@ -7,6 +7,7 @@ de decisao por bloco.
 import logging
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -3132,6 +3133,101 @@ class TestCargosDaPortaAteALinha:
 
         assert registro is not None
         assert registro["cargos"] == self.CARGOS
+
+
+class TestAcordoDaChaveDeCargoEntreAPortaMcpEAEscrita:
+    """A chave de cargo que a porta do MCP escreve e a que a escrita le (R-124).
+
+    `TestCargosDaPortaAteALinha` escreve o item a mao, ja com a chave
+    `cargos`: prova o encanamento, nao o acordo de nomes entre as duas pontas.
+    Se a porta passasse a gravar o cargo sob outro nome, o teste da porta
+    seguiria verde (afirma a chave dele), o do bot tambem (planta a chave que
+    espera), e a producao gravaria ausencia de cargo em todo concurso, calada.
+
+    Aqui ninguem escreve o item. Ele sai do `PciMcpScraper` de verdade, que le
+    a resposta gravada do servidor em `tests/fixtures/pci_mcp/`, e segue pela
+    rodada ate a linha do banco de verdade. Na porta, a rede e a unica
+    fronteira dublada. Vale em todo caminho da rodada: item que vira card ou
+    que e gravado em silencio leva o cargo do mesmo jeito.
+    """
+
+    # Resposta real do servidor para o termo "analista de sistemas",
+    # capturada em 23/11/2026: nove concursos, JSON direto no corpo.
+    RESPOSTA_GRAVADA = (
+        Path(__file__).parent / "fixtures" / "pci_mcp"
+        / "tools_call_analista_de_sistemas.json"
+    )
+    # pci_id -> (nome do item, cargos da linha). Lidos a mao da resposta
+    # gravada, um a um; nenhum sai do mapeador.
+    LINHAS = {
+        "295546": ("Prefeitura de Santa Luzia - MG", ["ANALISTA DE SISTEMAS"]),
+        "296158": (
+            "DPDF - Defensoria Pública do Distrito Federal - DF",
+            [
+                "ANALISTA DE APOIO À ASSISTÊNCIA JUDICIÁRIA"
+                " - INFORMÁTICA - DESENVOLVIMENTO DE SISTEMAS"
+            ],
+        ),
+        "296654": ("Prefeitura de Italva - RJ", ["ANALISTA DE SISTEMAS"]),
+        "296373": (
+            "Prefeitura da Estância Turística de Guaratinguetá - SP",
+            ["ANALISTA DE SISTEMAS"],
+        ),
+        "296537": (
+            "CETESB - Companhia Ambiental do Estado de São Paulo - SP",
+            ["ANALISTA DE TECNOLOGIA DA INFORMAÇÃO - SISTEMAS"],
+        ),
+        "296594": (
+            "Banestes - Banco do Estado do Espírito Santo - ES",
+            [
+                "ANALISTA DE TECNOLOGIA DA INFORMAÇÃO"
+                " - DESENVOLVIMENTO DE SISTEMAS"
+            ],
+        ),
+        "296303": (
+            "UFMS - Fundação Universidade Federal de Mato Grosso do Sul - MS",
+            [
+                "ANALISTA DE TECNOLOGIA DA INFORMAÇÃO"
+                " - SISTEMAS EMBARCADOS E IOT"
+            ],
+        ),
+        "294732": (
+            "Câmara de Unaí - MG",
+            ["ANALISTA DE ATIVIDADES DA SECRETARIA - ANALISTA DE SISTEMAS"],
+        ),
+        # Nacional: sem UF, o nome do item e so o titulo.
+        "296157": (
+            "TRF3 - Tribunal Regional Federal da 3ª Região",
+            ["ANALISTA JUDICIÁRIO - ANÁLISE DE SISTEMAS DE INFORMAÇÃO"],
+        ),
+    }
+
+    def test_cargo_do_servidor_chega_a_linha_pela_porta_do_mcp(
+        self, mock_deps, base_config, mocker, tmp_path
+    ):
+        """Cada concurso da resposta gravada fica com o cargo que o servidor lhe deu."""
+        corpo = self.RESPOSTA_GRAVADA.read_text(encoding="utf-8")
+        mocker.patch(
+            "src.scrapers.pci_mcp_scraper.requests.post",
+            return_value=SimpleNamespace(status_code=200, text=corpo),
+        )
+        _banco_de_verdade(mocker, tmp_path)
+        mock_deps["scraper"].capturar_concursos.return_value = []
+        mock_deps["notifier"].notificar.return_value = True
+        mock_deps["notifier"].notificar_concurso.return_value = True
+        base_config["pci_mcp"] = True
+        base_config["pci_mcp_cargos"] = ["analista de sistemas"]
+
+        bot = ConcursoBot(base_config)
+        try:
+            bot.executar()
+
+            for pci_id, (nome, cargos) in self.LINHAS.items():
+                registro = bot.db.buscar_registro(nome, pci_id=pci_id)
+                assert registro is not None, f"o concurso {pci_id} nao foi gravado"
+                assert registro["cargos"] == cargos, f"concurso {pci_id}"
+        finally:
+            bot.db.fechar_conexao()
 
 
 class TestFreioDeRenotificacao:
