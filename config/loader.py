@@ -124,6 +124,49 @@ def _normalize_pci_mcp_cargos(valor) -> list[str]:
     return _split_csv_ou_lista(valor)
 
 
+def _e_item_de_cargo(valor) -> bool:
+    """Item valido de `cargos_aceitos`: texto com alguma letra ou digito.
+
+    Item vazio, e item que `normalizar_nome` esvaziaria (so traco, so
+    pontuacao), nao sao palavra e nao casam cargo nenhum.
+    """
+    return (
+        isinstance(valor, str)
+        and bool(valor.strip())
+        and any(caractere.isalnum() for caractere in valor)
+    )
+
+
+def _normalize_cargos_aceitos(valor, area: str, logger: logging.Logger) -> list[str] | None:
+    """Normaliza `cargos_aceitos`, a lista do filtro de cargo da area.
+
+    Devolve `None` quando a area fica sem filtro de cargo, e a lista dos
+    itens (sem as bordas, na ordem e na caixa escritas) quando a area tem
+    filtro. Lista vazia explicita e devolvida vazia: e filtro ligado que
+    aceita cargo nenhum, escolha valida como `ufs_sem_corte: []`, e nao cai
+    no padrao.
+
+    Config invalida loga warning e cai no padrao `None` (fail-open): valor
+    que nao e lista nem CSV, item que nao e texto, item vazio e item sem
+    letra nem digito. Um item invalido invalida a lista inteira, porque cada
+    normalizador decide uma chave inteira; lista pela metade recusaria
+    cargo que a area quis aceitar, e ninguem veria onde.
+    """
+    if valor is _AUSENTE:
+        return None
+    itens = valor.split(",") if isinstance(valor, str) else valor
+    if not isinstance(itens, (list, tuple)) or not all(
+        _e_item_de_cargo(item) for item in itens
+    ):
+        logger.warning(
+            f"cargos_aceitos invalido para {area}: {valor!r} (esperado: lista "
+            f"de palavras). Usando sem filtro de cargo: a area nao recusa "
+            f"cargo nenhum."
+        )
+        return None
+    return [item.strip() for item in itens]
+
+
 def _normalize_escolha(
     valor, area: str, chave: str, validos: set[str], padrao: str, logger: logging.Logger
 ) -> str:
@@ -224,6 +267,9 @@ def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
     return {
         "pci_mcp": pci_mcp,
         "pci_mcp_cargos": pci_mcp_cargos,
+        "cargos_aceitos": _normalize_cargos_aceitos(
+            bruto.get("cargos_aceitos", _AUSENTE), area, logger
+        ),
         "filtro_salarial": _normalize_escolha(
             bruto.get("filtro_salarial", _AUSENTE),
             area,
@@ -355,6 +401,7 @@ def load_monitor_targets(logger: logging.Logger) -> list[dict]:
     legacy_config_area = _config_por_area({
         "pci_mcp": _env_opcional("PCI_MCP"),
         "pci_mcp_cargos": _env_opcional("PCI_MCP_CARGOS"),
+        "cargos_aceitos": _env_opcional("CARGOS_ACEITOS"),
         "filtro_salarial": _env_opcional("FILTRO_SALARIAL"),
         "corte_fora_sul": _env_opcional("CORTE_FORA_SUL"),
         "ufs_sem_corte": _env_opcional("UFS_SEM_CORTE"),
