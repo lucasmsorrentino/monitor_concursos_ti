@@ -1,6 +1,6 @@
 """Persistencia SQLite para o monitor de concursos.
 
-Schema v7 (atual):
+Schema v8 (atual):
     editais(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         area TEXT NOT NULL,
@@ -20,6 +20,7 @@ Schema v7 (atual):
         salario_teto REAL,             -- teto do concurso, o maior salario do edital (v6)
         elegibilidade TEXT,            -- decisao do bot: 'filtrado' | 'elegivel' | NULL = pre-v6 (v6)
         motivo_filtro TEXT,            -- motivo do corte, conjunto fechado (v6)
+        cargos TEXT,                   -- nomes de cargo que a porta devolveu (v8); tres estados
         ultima_atualizacao TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     UNIQUE INDEX idx_editais_identidade ON editais(area, nome, COALESCE(pci_id, ''))
@@ -49,6 +50,14 @@ Historico de migracoes:
         com o `id`, `sqlite_sequence` preservado, nenhuma linha apagada,
         fundida ou dividida. O COALESCE mantem barrado o nome repetido entre
         linhas sem `pci_id` (Gran e portas de HTML).
+    v8: adiciona `cargos`, os nomes de cargo que a porta do PCI devolveu, na
+        ordem em que vieram (SPEC-005, R-121). Aditiva e SEM backfill, como o
+        v6: linha anterior fica com NULL e nao se renotifica, nao se reavalia
+        e nao se apaga. A coluna guarda texto e distingue tres estados: NULL
+        e ausencia («a porta nao informou»); `[]` e a porta informou e nao
+        havia nenhum cargo; o resto e uma lista JSON de nomes. Quem le pela
+        interface (`buscar_registro`) recebe a lista ou `None`, nunca o
+        texto. Nesta versao so o encanamento: nada filtra nem mostra cargo.
 
 Ordem de identidade (do mais forte pro mais fraco, ADR-0005):
     1. `pci_id` — id da noticia no PCI, estavel entre rodadas.
@@ -602,6 +611,11 @@ class DatabaseManager:
 
         Empate dentro de um passo (duas linhas casam): vence a de menor `id`
         (ver `_DESEMPATE`).
+
+        A chave `cargos` do dict e a lista de nomes de cargo que a porta
+        devolveu (`list[str]`) ou `None` (ausencia: a porta nao informou, ou
+        a linha e anterior ao v8). O texto da coluna nao sai por aqui. Texto
+        que nao e lista de nomes e lido como ausencia, com aviso no log.
         """
         cursor = self.conn.cursor()
         pci_id = _pci_id_ou_none(pci_id)
@@ -796,6 +810,15 @@ class DatabaseManager:
         com uma diferenca de leitura: sao decisao, nao descricao — valor novo e
         decisao nova, que vence a velha; `None` e rodada que nao avaliou, que
         preserva a decisao gravada.
+
+        `cargos` e a lista de nomes de cargo que a porta devolveu, e tem tres
+        estados em vez de dois: `None` e a porta que nao informa (preserva o
+        que ja esta gravado e, numa linha nova, grava ausencia); `[]` e a
+        porta que informou e nao havia nenhum cargo (grava a lista vazia,
+        que nao e ausencia); lista com nomes e gravada como veio, na ordem, e
+        uma lista nova substitui a antiga. Valor que nao e lista de nomes e
+        dado ilegivel: entra como `None`, com aviso no log, e o concurso e
+        gravado do mesmo jeito — o cargo nao custa a linha.
 
         Returns:
             int: `id` da linha (nova ou existente), ou 0 em erro. Colisao de

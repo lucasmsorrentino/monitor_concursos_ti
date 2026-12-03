@@ -156,7 +156,7 @@ classDiagram
         -area: str
         -conn: Connection
         +buscar_registro(nome, link, url_indice, pci_id) dict
-        +atualizar_concurso(nome, status, link, ..., fonte, pci_id, uf, regiao, esfera, cargos_total, salario_teto, elegibilidade, motivo_filtro) int
+        +atualizar_concurso(nome, status, link, ..., fonte, pci_id, uf, regiao, esfera, cargos_total, salario_teto, elegibilidade, motivo_filtro, cargos) int
         +atualizar_estado_usuario(id, estado) bool
         +listar_filtrados(desde: str) list
         +contar_por_fonte(fonte: str) int
