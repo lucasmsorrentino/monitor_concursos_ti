@@ -6,7 +6,7 @@ nivel: M-
 status: backlog
 repo: principal
 spec: [SPEC-001, R-12, R-15]
-depende_de: [T-015, T-024]
+depende_de: [T-015, T-024, T-037, T-038]
 toca: [src/core/bot.py, tests/test_concurso_bot.py]
 recursos: []
 afinidade:
@@ -108,3 +108,9 @@ ticket que ja abre o arquivo, nunca em ticket proprio.
   dependencia, o mapa acusaria conflito de arquivo.
 - **M− porque a regra e conhecida depois da decisao** e o caso cabe num modulo. Se o caminho escolhido for
   o 2, reclassifique para M+: mexer em estado gravado tem mais borda do que parece.
+
+**Ordem declarada com os tickets do cargo (arquiteto, 03/12/2026).** O `depende_de` ganhou os dois tickets da
+SPEC-005, que tocam os mesmos dois arquivos deste. Nao e mudanca de escopo nem de prioridade: e o conserto
+dos avisos de conflito do `validar`, e a ordem e a verdadeira. Este ticket esta parado esperando decisao de
+produto do dono, sem data; os dois da SPEC-005 foram liberados em 03/12/2026. Quando a decisao vier, este
+ticket nasce de uma base que ja tem a coluna de cargo e o filtro, em vez de colidir com eles.
