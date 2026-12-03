@@ -119,6 +119,7 @@ fora de `colisoes_de_identidade`, porque nao e duplicidade.
 Preservar o `id` importa: ele vai no `callback_data` dos botoes do Telegram,
 entao trocar de id invalida os botoes de mensagens ja enviadas.
 """
+import json
 import logging
 import os
 import sqlite3
@@ -278,6 +279,30 @@ _VEREDITO_DO_CONFLITO = {
     (_SO_ITEM, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
     (_DIFERENTES, _OUTRO_ORGAO_NO_NOME): _OUTRO_ORGAO,
 }
+
+
+def _e_lista_de_nomes(valor: object) -> bool:
+    """True para lista de strings, o unico formato de cargo que se grava."""
+    return isinstance(valor, list) and all(isinstance(c, str) for c in valor)
+
+
+def _cargos_da_coluna(valor: object) -> list[str] | None:
+    """Lista de nomes de cargo a partir do texto da coluna `cargos`.
+
+    Ausencia (`None`) passa direto: nao e texto, e o estado «a porta nao
+    informou». O resto tem de ser uma lista JSON de nomes — `[]` quando a
+    porta informou e nao havia nenhum. Levanta `ValueError` no que nao for;
+    quem le decide o que fazer, porque o aviso precisa nomear a linha.
+    """
+    if valor is None:
+        return None
+    try:
+        cargos = json.loads(valor)
+    except (TypeError, ValueError):
+        cargos = None
+    if not _e_lista_de_nomes(cargos):
+        raise ValueError(f"coluna de cargo com {str(valor)[:120]!r}")
+    return cargos
 
 
 @dataclass(frozen=True)
@@ -587,7 +612,7 @@ class DatabaseManager:
                 (self.area, pci_id),
             ).fetchone()
             if row:
-                return dict(row)
+                return self._ler_linha(row)
 
         so_sem_pci_id = f" AND {_PCI_ID_SQL} IS NULL" if pci_id else ""
 
@@ -597,7 +622,7 @@ class DatabaseManager:
                 (self.area, link),
             ).fetchone()
             if row:
-                return dict(row)
+                return self._ler_linha(row)
 
         # COLLATE NOCASE: o LLM varia capitalizacao entre execucoes
         # ("SEDUC AL" vs "Seduc AL") — nao pode virar concurso "novo".
@@ -607,9 +632,28 @@ class DatabaseManager:
             (self.area, nome),
         ).fetchone()
         if row:
-            return dict(row)
+            return self._ler_linha(row)
 
         return self._buscar_por_entidade(cursor, nome, pci_id=pci_id or "")
+
+    def _ler_linha(self, row: sqlite3.Row) -> dict:
+        """Linha inteira como dict, com a coluna de cargo ja decodificada.
+
+        Quem le pela interface recebe a lista de nomes (ou `None`), nunca o
+        texto da coluna. Texto que nao e lista de nomes e dado ilegivel: le
+        como ausencia, que e o estado conservador (a linha segue valendo e o
+        card sai como sai hoje), e o aviso nomeia a linha.
+        """
+        linha = dict(row)
+        try:
+            linha["cargos"] = _cargos_da_coluna(linha["cargos"])
+        except ValueError as e:
+            self.logger.warning(
+                f"Cargo ilegivel na area {self.area}, linha id={linha['id']} "
+                f"({linha['nome']!r}): {e}. Lido como ausencia de cargo."
+            )
+            linha["cargos"] = None
+        return linha
 
     def _buscar_por_entidade(
         self, cursor: sqlite3.Cursor, nome: str, pci_id: str = ""
@@ -632,7 +676,7 @@ class DatabaseManager:
                 self.logger.info(
                     f"Casou por entidade: {nome!r} = {row['nome']!r} (id={row['id']})."
                 )
-                return dict(row)
+                return self._ler_linha(row)
         return None
 
     def buscar_status_antigo(
@@ -685,6 +729,26 @@ class DatabaseManager:
             (self.area, desde),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def _texto_de_cargos(self, cargos: list[str] | None, nome: str) -> str | None:
+        """Texto da coluna para a lista de cargo que a porta devolveu.
+
+        `None` e a porta que nao informa cargo: devolve `None`, que no
+        COALESCE preserva o que ja esta gravado, como todo campo opcional.
+        Lista de nomes vira texto JSON, `[]` incluido: e um estado, diferente
+        de ausencia. O que nao e lista de nomes e dado ilegivel: entra como
+        se a porta nao tivesse informado — o concurso nao deixa de ser
+        gravado por causa do cargo — e o aviso nomeia o concurso.
+        """
+        if cargos is None:
+            return None
+        if not _e_lista_de_nomes(cargos):
+            self.logger.warning(
+                f"Cargo ilegivel na area {self.area}, concurso {nome!r}: "
+                f"{type(cargos).__name__} {str(cargos)[:120]!r}. Gravado sem cargo."
+            )
+            return None
+        return json.dumps(cargos, ensure_ascii=False)
 
     def atualizar_concurso(
         self,
@@ -769,6 +833,7 @@ class DatabaseManager:
                 f"cadeado de escrita. O concurso NAO foi gravado nesta rodada."
             )
             return 0
+        cargos_texto = self._texto_de_cargos(cargos, nome)
         cursor = self.conn.cursor()
         try:
             # O cadeado antes da busca: decisao e escrita na mesma transacao
@@ -811,6 +876,9 @@ class DatabaseManager:
                            esfera = COALESCE(?, esfera),
                            cargos_total = COALESCE(?, cargos_total),
                            salario_teto = COALESCE(?, salario_teto),
+                           -- Lista que a porta devolveu (NULL = nao informou):
+                           -- a porta que nao informa preserva a gravada.
+                           cargos = COALESCE(?, cargos),
                            -- Decisao (nao descricao): valor novo vence o velho,
                            -- rodada sem avaliacao (None) preserva o gravado.
                            elegibilidade = COALESCE(?, elegibilidade),
@@ -820,7 +888,7 @@ class DatabaseManager:
                     """,
                     (nome_final, status, link, status_hash, data_fim_inscricao,
                      fase, fonte, chave_final, uf, regiao, esfera, cargos_total,
-                     salario_teto, elegibilidade, motivo_filtro, id_),
+                     salario_teto, cargos_texto, elegibilidade, motivo_filtro, id_),
                 )
                 self.conn.commit()
                 # So depois do commit: uma escrita revertida nao pode deixar no
@@ -838,13 +906,13 @@ class DatabaseManager:
                     (area, nome, status, link, status_hash, data_fim_inscricao,
                      fase, fonte, pci_id,
                      uf, regiao, esfera, cargos_total, salario_teto,
-                     elegibilidade, motivo_filtro, ultima_atualizacao)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                     elegibilidade, motivo_filtro, cargos, ultima_atualizacao)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                         CURRENT_TIMESTAMP)
                 """,
                 (self.area, nome, status, link, status_hash, data_fim_inscricao,
                  fase, fonte, pci_id, uf, regiao, esfera, cargos_total,
-                 salario_teto, elegibilidade, motivo_filtro),
+                 salario_teto, elegibilidade, motivo_filtro, cargos_texto),
             )
             self.conn.commit()
             return cursor.lastrowid
