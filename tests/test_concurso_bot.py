@@ -3622,6 +3622,165 @@ class TestFiltroDeCargo:
         assert gravacoes[0]["motivo_filtro"] == self.RECUSA
         assert gravacoes[1].get("elegibilidade") is None
 
+    # Os cards de NOVO e de ATUALIZACAO, escritos a mao a partir do texto do
+    # bot. `{data}` e o prazo que o item traz; `{cargo}` e a linha do cargo,
+    # e vazia e o card de hoje, palavra por palavra.
+    CARD_NOVO = (
+        "<b>🆕 NOVO CONCURSO - Tecnologia</b>\n\n"
+        "🏛 <b>Instituição:</b> Prefeitura de Luiz Alves - SC\n"
+        "📝 <b>Status:</b> Prefeitura de Luiz Alves - SC abre concurso\n"
+        "{cargo}"
+        "📊 <b>Fase:</b> Inscrições abertas\n"
+        "📅 <b>Inscrições até:</b> {data}\n\n"
+        "🔗 <a href='https://www.pciconcursos.com.br/noticias/concurso-296100'>"
+        "Clique aqui para ver os detalhes</a>"
+    )
+    CARD_ATUALIZACAO = (
+        "<b>🔔 ATUALIZAÇÃO - Tecnologia: Prefeitura de Luiz Alves - SC</b>\n\n"
+        "📈 <b>Edital publicado → Inscrições abertas</b>\n"
+        "📅 <b>Inscrições até:</b> {data}\n\n"
+        "📝 <b>Status:</b> Prefeitura de Luiz Alves - SC abre concurso\n"
+        "{cargo}"
+        "\n🔗 <a href='https://www.pciconcursos.com.br/noticias/concurso-296100'>"
+        "Clique aqui para ver os detalhes</a>"
+    )
+
+    @pytest.mark.parametrize("caso", ["area-sem-a-chave", "lista-sem-nome", "gran"])
+    def test_card_sem_filtro_sai_identico_ao_de_hoje(
+        self, mock_deps, base_config, mocker, caso
+    ):
+        """Sem filtro na area, ou sem cargo na linha, o card e o de hoje, palavra por palavra.
+
+        Area sem a chave nao despeja a lista no card (R-125): um concurso de
+        41 cargos devolve ate 15 nomes. Lista sem nome passa pelo filtro e
+        sai sem linha de cargo; o Gran, que nao informa cargo, idem.
+        """
+        card_do_gran = (
+            "<b>🆕 NOVO CONCURSO - Tecnologia</b>\n\n"
+            "🏛 <b>Instituição:</b> Concurso do Gran\n"
+            "📝 <b>Status:</b> edital publicado\n"
+            "📊 <b>Fase:</b> Inscrições abertas\n"
+            "📅 <b>Inscrições até:</b> {data}\n\n"
+            "🔗 <a href='https://example.com/gran'>Clique aqui para ver os detalhes</a>"
+        )
+        # De um caso para o outro mudam a chave da area, o que a porta trouxe
+        # e o card esperado; o item da porta do MCP traz dois nomes, um que
+        # `artes` aceitaria e outro que recusaria.
+        montagem = {
+            "area-sem-a-chave": (
+                None,
+                [_item_mcp(**LUIZ_ALVES_SC, cargos=["TECNICO EM ARTES PLASTICAS", "ARTESAO"])],
+                self.CARD_NOVO,
+            ),
+            "lista-sem-nome": (["artes"], [_item_mcp(**LUIZ_ALVES_SC, cargos=[])], self.CARD_NOVO),
+            "gran": (["artes"], [], card_do_gran),
+        }
+        aceitos, itens, card = montagem[caso]
+        self._montar_mcp(mock_deps, base_config, mocker, itens, salarial="ativo")
+        if aceitos is not None:
+            base_config["cargos_aceitos"] = aceitos
+        if caso == "gran":
+            mock_deps["scraper"].capturar_concursos.return_value = ["<h3>bloco</h3>"]
+            mock_deps["ai"].extrair_dados.return_value = {
+                "ignorar": False, "nome": "Concurso do Gran",
+                "status": "edital publicado", "link": "https://example.com/gran",
+                "fase": "inscricoes_abertas", "data_fim_inscricao": _amanha(),
+                "data_referencia": None,
+            }
+
+        ConcursoBot(base_config).executar()
+
+        textos = self._cards_de_concurso(mock_deps)
+        assert len(textos) == 1
+        # Linha de cargo vazia: o card de hoje, palavra por palavra.
+        assert textos[0] == card.format(data=_amanha(), cargo="")
+
+    @pytest.mark.parametrize(
+        "cargos, linha",
+        [
+            pytest.param(
+                ["TECNICO EM ARTES PLASTICAS", "ARTESAO", "PEB II - ARTES"],
+                "🎯 <b>Cargos:</b> TECNICO EM ARTES PLASTICAS; PEB II - ARTES\n",
+                id="so-os-que-passaram-na-ordem-da-porta",
+            ),
+            pytest.param(
+                ["PEB II - ARTES"],
+                "🎯 <b>Cargo:</b> PEB II - ARTES\n",
+                id="um-cargo-no-singular",
+            ),
+            pytest.param(
+                ["PROFESSOR DE EDUCAÇÃO & ARTES"],
+                "🎯 <b>Cargo:</b> PROFESSOR DE EDUCAÇÃO &amp; ARTES\n",
+                id="nome-escapado-para-o-html",
+            ),
+        ],
+    )
+    def test_card_nomeia_o_cargo_que_passou(
+        self, mock_deps, base_config, mocker, cargos, linha
+    ):
+        """O card ganha uma linha so com os cargos que o filtro aceitou; o resto e o de sempre."""
+        item = _item_mcp(**LUIZ_ALVES_SC, cargos=cargos)
+        self._montar_mcp(mock_deps, base_config, mocker, [item], salarial="ativo")
+        base_config["cargos_aceitos"] = ["artes"]
+
+        ConcursoBot(base_config).executar()
+
+        textos = self._cards_de_concurso(mock_deps)
+        assert len(textos) == 1
+        assert textos[0] == self.CARD_NOVO.format(data=_amanha(), cargo=linha)
+        assert "ARTESAO" not in textos[0]
+
+    def test_card_de_atualizacao_tambem_nomeia_o_cargo(
+        self, mock_deps, base_config, mocker
+    ):
+        """O card de ATUALIZACAO, que tambem e card do concurso, nomeia o cargo aceito."""
+        item = _item_mcp(**LUIZ_ALVES_SC, cargos=[self.ACEITO])
+        self._montar_mcp(mock_deps, base_config, mocker, [item], salarial="ativo")
+        base_config["cargos_aceitos"] = ["artes"]
+        mock_deps["db"].buscar_registro.return_value = {
+            "id": 7, "estado_usuario": "ativo", "fase": "edital_publicado",
+            "data_fim_inscricao": None, "elegibilidade": "elegivel",
+            "motivo_filtro": "sul",
+        }
+
+        ConcursoBot(base_config).executar()
+
+        textos = self._cards_de_concurso(mock_deps)
+        assert len(textos) == 1
+        assert textos[0] == self.CARD_ATUALIZACAO.format(
+            data=_amanha(),
+            cargo="🎯 <b>Cargo:</b> PEB II - ARTES\n",
+        )
+
+    def test_filtro_nao_chama_llm_nem_rede(
+        self, mock_deps, base_config, mocker, caplog
+    ):
+        """O filtro le a lista que ja chegou: rede e LLM estao bloqueadas e o card sai.
+
+        Os dois dubles falham se forem chamados. Um filtro que precisasse de
+        algum deles derrubaria a rodada (o bot marca `falhou`) e o card nao
+        sairia com o cargo.
+        """
+        rede = mocker.patch(
+            "requests.sessions.Session.request",
+            side_effect=AssertionError("o filtro de cargo nao pode chamar a rede"),
+        )
+        mock_deps["ai"].extrair_dados.side_effect = AssertionError(
+            "o filtro de cargo nao pode chamar a LLM"
+        )
+        item = _item_mcp(**LUIZ_ALVES_SC, cargos=[self.ACEITO, "ARTESAO"])
+        self._montar_mcp(mock_deps, base_config, mocker, [item], salarial="ativo")
+        base_config["cargos_aceitos"] = ["artes"]
+
+        bot = ConcursoBot(base_config)
+        bot.executar()
+
+        assert bot.falhou is False
+        textos = self._cards_de_concurso(mock_deps)
+        assert len(textos) == 1
+        assert "🎯 <b>Cargo:</b> PEB II - ARTES\n" in textos[0]
+        rede.assert_not_called()
+
 
 class TestFreioDeRenotificacao:
     """Rede de seguranca contra laco de notificacao (R-95 e R-96).
