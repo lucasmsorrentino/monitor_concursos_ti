@@ -704,6 +704,7 @@ class DatabaseManager:
         salario_teto: float | None = None,
         elegibilidade: str | None = None,
         motivo_filtro: str | None = None,
+        cargos: list[str] | None = None,
     ) -> int:
         """Insere novo concurso ou atualiza existente, preservando `id`.
 
