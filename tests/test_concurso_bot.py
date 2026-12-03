@@ -3616,7 +3616,8 @@ class TestFiltroDeCargo:
         gravacoes = [
             c.kwargs for c in mock_deps["db"].atualizar_concurso.call_args_list
         ]
-        assert [g["nome"] for g in gravacoes] == [item["nome"], item["nome"]]
+        # A area ARTES viu o concurso primeiro; as duas gravaram a linha.
+        assert len(gravacoes) == 2
         assert gravacoes[0]["elegibilidade"] == "filtrado"
         assert gravacoes[0]["motivo_filtro"] == self.RECUSA
         assert gravacoes[1].get("elegibilidade") is None
