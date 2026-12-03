@@ -1238,6 +1238,10 @@ class ConcursoBot:
             colunas_v6.update(
                 elegibilidade="elegivel", motivo_filtro=veredito_cargo.motivo,
             )
+        # A linha de cargo dos dois cards: os nomes que passaram o filtro, e
+        # so eles. Vazia quando a area nao tem filtro ou a porta nao informou
+        # cargo; com ela vazia o card sai identico ao de hoje (R-125).
+        linha_de_cargo = self._linha_de_cargos(veredito_cargo.aceitos)
 
         prazo_encerrado = self._prazo_encerrado(data_fim)
         # Listagem morta: sem janela de inscricao conhecida E o ultimo evento citado
@@ -1287,6 +1291,7 @@ class ConcursoBot:
                 f"<b>🆕 NOVO CONCURSO - {self.area_name}</b>\n\n"
                 f"🏛 <b>Instituição:</b> {nome_esc}\n"
                 f"📝 <b>Status:</b> {status_esc}\n"
+                f"{linha_de_cargo}"
                 + (f"📊 <b>Fase:</b> {fase_label(fase_nova)}\n" if fase_nova else "")
                 + (f"📅 <b>Inscrições até:</b> {html.escape(data_fim)}\n" if data_fim else "")
                 + (f"{html.escape(decisao.selo)}\n" if decisao and decisao.selo else "")
@@ -1346,13 +1351,30 @@ class ConcursoBot:
         msg = (
             f"<b>🔔 ATUALIZAÇÃO - {self.area_name}: {nome_esc}</b>\n\n"
             f"{bloco_transicao}"
-            f"📝 <b>Status:</b> {status_esc}\n\n"
-            f"🔗 <a href='{link}'>Clique aqui para ver os detalhes</a>"
+            f"📝 <b>Status:</b> {status_esc}\n"
+            f"{linha_de_cargo}"
+            f"\n🔗 <a href='{link}'>Clique aqui para ver os detalhes</a>"
         )
         if not self._enviar_card_de_concurso(msg, id_interno, nome_raw, "ATUALIZACAO"):
             return "skip"
         self.logger.info(f"✅ Banco de dados atualizado para {nome_raw}.")
         return "atualizado"
+
+    @staticmethod
+    def _linha_de_cargos(aceitos) -> str:
+        """A linha de cargo do card, com os nomes que passaram o filtro.
+
+        `aceitos` vem do veredito do filtro de cargo e so tem nome quando a
+        area tem filtro e algum cargo passou; nos outros casos e vazio e a
+        linha e vazia, que e o que deixa o card identico ao de hoje (R-125).
+        Os nomes entram como a porta escreveu, escapados para o HTML, na
+        ordem em que ela devolveu, separados por ponto e virgula.
+        """
+        if not aceitos:
+            return ""
+        rotulo = "Cargo" if len(aceitos) == 1 else "Cargos"
+        nomes = "; ".join(html.escape(nome) for nome in aceitos)
+        return f"🎯 <b>{rotulo}:</b> {nomes}\n"
 
     def _card_de_linha_nao_gravada(self, id_interno: int, nome: str, card: str) -> bool:
         """Diz se o card de `nome` fica retido porque a escrita nao gravou.
