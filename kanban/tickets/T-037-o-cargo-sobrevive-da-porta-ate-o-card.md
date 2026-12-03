@@ -3,7 +3,7 @@ id: T-037
 titulo: O cargo sobrevive da porta ate o card
 tipo: codigo
 nivel: M+
-status: revisando
+status: integrado
 repo: principal
 spec: [SPEC-005, R-121, R-122, R-123, R-124]
 depende_de: []
@@ -11,14 +11,15 @@ toca: [src/database/manager.py, src/core/bot.py, tests/test_database_manager.py,
 recursos: []
 afinidade:
 retornos: 1
-atualizado: 2026-12-03T16:57-03:00
+atualizado: 2026-12-03T17:03-03:00
 branch: t/T-037-o-cargo-sobrevive-da-porta-ate-o-card
-executor: codex-terra
+executor: script
 executor_impl: glm
 corpo_lancado: b1c5017cb05b
 fora_do_toca: []
 ponta: e2d06944638dc6ee735ec0757c80028564beba8e
 executor_rev: codex-terra
+executor_int: script
 ---
 # T-037 · O cargo sobrevive da porta ate o card
 
@@ -248,3 +249,6 @@ representa a resposta gravada; e se o teste depende do relogio mais do que o rel
 - 2026-12-03 16:56 entregue → revisando · revisor · codex-terra M+ high
 - 2026-12-03 16:57 revisando → entregue · relançado: nota do arquiteto escrita depois do lancar: o prompt do revisor nao a continha
 - 2026-12-03 16:57 entregue → revisando · revisor · codex-terra M+ high
+- 2026-12-03 17:01 revisando → aprovado · revisor: APROVADO · relatório T-037-revisor-2.md · 5 min
+- 2026-12-03 17:01 aprovado → integrando · integrador · script
+- 2026-12-03 17:03 integrando → integrado · integrador: INTEGRADO · relatório T-037-integrador-1.md · 1 min

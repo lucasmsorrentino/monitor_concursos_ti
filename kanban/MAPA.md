@@ -1,11 +1,11 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-12-03 16:57. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-03 17:03. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 38 tickets: 3 backlog, 1 pronto, 1 revisando, 33 integrado
-- Caminho crítico restante (peso 12): T-037 → T-038 → T-019 → T-030
+- 38 tickets: 3 backlog, 1 pronto, 34 integrado
+- Caminho crítico restante (peso 9): T-037 → T-038 → T-019 → T-030
 - Ondas: 11; paralelismo máximo: 18 tickets numa onda
 - Validação: 0 erro(s), 0 aviso(s)
 
@@ -34,7 +34,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-020 | G- | opus (high) | principal | integrado | Identidade do concurso: o pci_id que discorda vence o nome |
 | T-021 | M- | glm | principal | integrado | Cota da LLM com hora de reset nao e falha generica |
 | T-025 | P- | glm-flash | principal | integrado | Secao 8 do DIAGNOSTICO.md defasada desde a porta do MCP |
-| T-037 ★ | M+ | glm (high) | principal | revisando | O cargo sobrevive da porta ate o card |
+| T-037 ★ | M+ | glm (high) | principal | integrado | O cargo sobrevive da porta ate o card |
 
 ### Onda 1 — depois de T-004, T-006, T-020, T-021, T-037 (5 em paralelo)
 
@@ -228,9 +228,7 @@ graph LR
   T029 --> T036
   T037 --> T038
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T027,T028,T029,T031,T032,T033,T034,T035,T036 integrado
-  classDef revisando fill:#ede9fe,stroke:#7c3aed
-  class T037 revisando
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T027,T028,T029,T031,T032,T033,T034,T035,T036,T037 integrado
   classDef critico stroke-width:3px
   class T037,T038,T019,T030 critico
 ```

@@ -1,11 +1,5 @@
 {
   "principal": {
-    "20834f1c0ec23ef7927934a018f6eb0a5e4fc418": {
-      "quando": "2026-11-23T18:18-03:00",
-      "teste": "\"C:/Users/Lucas/Documents/automation/monitor_concursos/.venv/Scripts/python.exe\" -m pytest -q",
-      "resultado": "456 passed in 51.27s",
-      "lint": "não configurado"
-    },
     "83784488279b4ddf7f92add3e3fbbf093966f3b6": {
       "quando": "2026-11-23T18:44-03:00",
       "teste": "\"C:/Users/Lucas/Documents/automation/monitor_concursos/.venv/Scripts/python.exe\" -m pytest -q",
@@ -118,6 +112,12 @@
       "quando": "2026-12-02T16:31-03:00",
       "teste": "\"C:/Users/Lucas/Documents/automation/monitor_concursos/.venv/Scripts/python.exe\" -m pytest -q",
       "resultado": "805 passed in 97.92s (0:01:37)",
+      "lint": "não configurado"
+    },
+    "8beced8b9d3976296fcddd5fadc90d3a214dda51": {
+      "quando": "2026-12-03T17:03-03:00",
+      "teste": "\"C:/Users/Lucas/Documents/automation/monitor_concursos/.venv/Scripts/python.exe\" -m pytest -q",
+      "resultado": "821 passed in 82.67s (0:01:22)",
       "lint": "não configurado"
     }
   }
