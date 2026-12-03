@@ -3,7 +3,7 @@ id: T-037
 titulo: O cargo sobrevive da porta ate o card
 tipo: codigo
 nivel: M+
-status: pronto
+status: revisando
 repo: principal
 spec: [SPEC-005, R-121, R-122, R-123, R-124]
 depende_de: []
@@ -11,13 +11,13 @@ toca: [src/database/manager.py, src/core/bot.py, tests/test_database_manager.py,
 recursos: []
 afinidade:
 retornos: 1
-atualizado: 2026-12-03T16:17-03:00
+atualizado: 2026-12-03T16:57-03:00
 branch: t/T-037-o-cargo-sobrevive-da-porta-ate-o-card
 executor: codex-terra
 executor_impl: glm
-corpo_lancado: 5c4f1fa667d9
-fora_do_toca: [CLASS_DIAGRAM.md, CLAUDE.md]
-ponta: a23a31024902348b158cfe351586190e9047ac9f
+corpo_lancado: b1c5017cb05b
+fora_do_toca: []
+ponta: e2d06944638dc6ee735ec0757c80028564beba8e
 executor_rev: codex-terra
 ---
 # T-037 · O cargo sobrevive da porta ate o card
@@ -200,9 +200,51 @@ prova sem `fix:`). Nao invente mudanca de codigo para ter o que comitar.
 **O que eu NAO antecipo:** se o teste novo prova de fato o acordo de contrato, se a resposta gravada
 representa o servidor, e se a volta cabe nos limites acima. Isso e julgamento do revisor da volta 2.
 
+
+**Antes da revisao da volta 2, duas coisas que o revisor precisa saber (arquiteto, 03/12/2026).**
+
+**(1) O recorte do dubles nao esta mais em aberto: o DONO decidiu.** A nota anterior era veredito meu, e
+veredito de arquiteto um parecer pode contestar. Este nao e: perguntei ao Lucas em 03/12/2026 se valia pagar a
+volta que faz os testes do bot rodarem as portas de verdade, e ele respondeu que fica como ressalva, sem
+ticket. A linha esta no `kanban/RESSALVAS.md`, com a medicao dos 672 usos do `mock_deps` em 20 classes e com a
+condicao de reabertura, que perdeu justamente a metade «o dono querer pagar a volta». **Reapontar o padrao
+como motivo de reprovacao nao e achado novo e nao e deste ticket.** Se o parecer quiser registrar que o padrao
+existe, registre como observacao apontando aquela linha. O que sobra da condicao de reabertura e um segundo
+defeito de composicao que o teste de contrato de uma porta nao pegue: se o revisor achar UM desses, com
+reproducao, isso sim e achado novo e eu quero ver.
+
+Pelo mesmo motivo, as outras duas exigencias do parecer da volta 1 seguem vetadas e nao sao falha da entrega:
+refazer as tres portas pela fronteira de rede, e teste de igualdade byte a byte do card. A segunda partia de
+premissa falsa, e isso esta medido no item 3 do veredito da volta 1: **nenhuma** das afirmacoes de card deste
+arquivo e de igualdade, nem antes nem depois da entrega.
+
+**(2) O que eu ja conferi por mim nesta volta, para o parecer nao gastar volta repetindo.** Confira o que
+quiser, mas estes numeros sao meus, nao do relatorio:
+- O diff da volta 2 (`a23a310..e2d0694`) toca **um arquivo**, `tests/test_concurso_bot.py`, com 101 linhas
+  acrescentadas e **zero removidas**. Nenhuma linha de producao mudou, e nenhum dos 15 testes da volta 1 foi
+  tocado.
+- A definicao do `mock_deps` esta intacta. As linhas de `mock_deps` no diff sao usos dentro do teste novo.
+- A porta e real e o duble esta na rede: `mocker.patch("src.scrapers.pci_mcp_scraper.requests.post")`. E a
+  fronteira que o proprio parecer pediu.
+- Suite em **821** no interpretador do `esteira.json` (820 da volta 1 mais o teste novo).
+- O banco `data/concursos.db` que aparece no worktree **nao e escrito pela suite**: medi a data de
+  modificacao antes e depois de rodar o arquivo de teste inteiro e ela nao muda, e nenhum teste instancia
+  `DatabaseManager` sem `db_path`. Ele veio de comando solto da volta 1. Nao e defeito desta entrega nem do
+  ticket, e o implementador fez certo em nao apaga-lo.
+
+**O que eu NAO antecipo, e e o julgamento que eu quero do parecer:** se o teste novo prova mesmo o acordo de
+contrato (o mutante A do relatorio diz que sim, e que antes desta volta nenhum teste do bot caia com a chave
+renomeada: confira esse mutante, ele e o coracao da volta); se o oraculo de nove linhas escrito a mao
+representa a resposta gravada; e se o teste depende do relogio mais do que o relatorio admite.
+
 ## Histórico
 - 2026-12-03 15:24 backlog → pronto · liberado: dono aprovou as duas primeiras pecas da SPEC-005 em 03/12/2026
 - 2026-12-03 15:24 pronto → fazendo · implementador · glm M+ high
 - 2026-12-03 16:09 fazendo → entregue · implementador: ENTREGUE · relatório T-037-implementador-1.md · 45 min · fora do toca: 2 arquivo(s)
 - 2026-12-03 16:10 entregue → revisando · revisor · codex-terra M+ high
 - 2026-12-03 16:17 revisando → pronto · revisor: REPROVADO · relatório T-037-revisor-1.md · 7 min
+- 2026-12-03 16:18 pronto → fazendo · implementador · glm M+ high
+- 2026-12-03 16:56 fazendo → entregue · implementador: ENTREGUE · relatório T-037-implementador-2.md · 39 min
+- 2026-12-03 16:56 entregue → revisando · revisor · codex-terra M+ high
+- 2026-12-03 16:57 revisando → entregue · relançado: nota do arquiteto escrita depois do lancar: o prompt do revisor nao a continha
+- 2026-12-03 16:57 entregue → revisando · revisor · codex-terra M+ high
