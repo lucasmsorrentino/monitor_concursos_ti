@@ -3,6 +3,11 @@
 Foco no orquestrador — todos os subsistemas (scraper, IA, DB, notifier,
 callback processor) sao substituidos por mocks para verificar o fluxo
 de decisao por bloco.
+
+As excecoes dizem isso na docstring da classe: umas poucas rodam sobre o
+banco de verdade (`_banco_de_verdade`) e, na porta do MCP, uma roda com o
+scraper de verdade lendo a resposta do servidor gravada em
+tests/fixtures/pci_mcp/, com so a rede dublada.
 """
 import logging
 import sqlite3
