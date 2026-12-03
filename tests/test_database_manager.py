@@ -52,6 +52,11 @@ COLUNAS_DO_SCHEMA_ANTERIOR = {
     "ultima_atualizacao",
 }
 
+# Nomes de cargo medidos do servidor do PCI em 02/12/2026. A ordem e de
+# proposito a oposta da alfabetica: lista que voltasse ordenada nao e a que
+# entrou.
+CARGOS_MEDIDOS = ["PROFESSOR - SOCIOLOGIA", "DOCENTE - ARTES VISUAIS", "ARTESAO"]
+
 
 def _colunas_de(db_path) -> list[tuple]:
     """As linhas de `PRAGMA table_info(editais)`, lidas direto no arquivo."""
@@ -482,6 +487,116 @@ class TestColunaDeCargos:
             "gran", "previsto", None,
         )
         db.fechar_conexao()
+
+    # --- Escrita e leitura: os tres estados ---
+
+    @pytest.mark.parametrize(
+        "cargo_gravado", [["PROFESSOR - SOCIOLOGIA"], []],
+        ids=["lista_com_nomes", "lista_vazia"],
+    )
+    def test_atualizar_concurso_sem_o_argumento_novo_grava_como_hoje(
+        self, db, cargo_gravado
+    ):
+        """A chamada de hoje, sem o argumento novo, produz a linha de hoje.
+
+        Insercao nasce sem cargo, e sem cargo e ausencia (NULL), nao lista
+        vazia. Atualizacao sobre linha que ja tem cargo nao o apaga: e o
+        padrao seguro do `cargos_total`, `None` preserva o que esta gravado.
+        """
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                              cargos_total=42)
+        reg = db.buscar_registro("SEFAZ SC")
+        assert reg["cargos"] is None
+        assert reg["cargos_total"] == 42
+
+        db.atualizar_concurso("SEFAZ SC", "inscricoes abertas", "https://x/sefaz-sc",
+                              cargos=cargo_gravado)
+        db.atualizar_concurso("SEFAZ SC", "inscricoes encerradas", "https://x/sefaz-sc")
+        reg = db.buscar_registro("SEFAZ SC")
+        assert reg["status"] == "inscricoes encerradas"
+        assert reg["cargos"] == cargo_gravado
+
+    def test_cargos_voltam_na_ordem_que_entraram(self, db):
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                              cargos=CARGOS_MEDIDOS)
+
+        assert db.buscar_registro("SEFAZ SC")["cargos"] == CARGOS_MEDIDOS
+
+    def test_lista_nova_da_porta_substitui_a_anterior(self, db):
+        """A lista gravada e a que a porta devolveu, nao a primeira que chegou.
+
+        Como o `cargos_total`: valor novo vence o velho; so `None` preserva.
+        """
+        db.atualizar_concurso("SEFAZ SC", "v1", "https://x/sefaz-sc",
+                              cargos=["PROFESSOR - SOCIOLOGIA", "ARTESAO"])
+        db.atualizar_concurso("SEFAZ SC", "v2", "https://x/sefaz-sc",
+                              cargos=["DOCENTE - ARTES VISUAIS"])
+
+        assert db.buscar_registro("SEFAZ SC")["cargos"] == ["DOCENTE - ARTES VISUAIS"]
+
+    def test_lista_vazia_nao_e_a_mesma_coisa_que_ausencia(self, db_path):
+        """«A porta informou e nao havia nenhum» nao e «a porta nao informou».
+
+        O filtro da area vive dessa diferenca: a primeira e «nada casou», a
+        segunda e «nao se aplica» (SPEC-005, R-122 e R-124).
+        """
+        db = DatabaseManager(area="TI", db_path=db_path)
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                              cargos=[])
+        db.atualizar_concurso("SEFIN RO", "edital publicado", "https://x/sefin-ro")
+        db.fechar_conexao()
+
+        # Reabre o banco: a diferenca tem de estar gravada, nao em memoria.
+        db = DatabaseManager(area="TI", db_path=db_path)
+        try:
+            vazia = db.buscar_registro("SEFAZ SC")["cargos"]
+            ausencia = db.buscar_registro("SEFIN RO")["cargos"]
+        finally:
+            db.fechar_conexao()
+
+        assert vazia == []
+        assert vazia is not None
+        assert ausencia is None
+
+    def test_cargo_que_nao_e_lista_de_nomes_nao_derruba_a_linha_e_avisa(
+        self, db, caplog
+    ):
+        """Dado ilegivel nao custa o concurso: a linha entra, sem cargo.
+
+        Sem cargo e o estado conservador — o card sai como sai hoje — e o
+        aviso nomeia a linha, para o erro nao virar silencio.
+        """
+        with caplog.at_level("WARNING", logger="DatabaseManager"):
+            id_ = db.atualizar_concurso(
+                "SEFAZ SC", "edital publicado", "https://x/sefaz-sc",
+                cargos="PROFESSOR - SOCIOLOGIA",
+            )
+
+        reg = db.buscar_registro("SEFAZ SC")
+        assert reg is not None
+        assert reg["id"] == id_
+        assert reg["cargos"] is None
+        assert any(
+            "SEFAZ SC" in r.getMessage()
+            for r in caplog.records if r.levelno >= logging.WARNING
+        )
+
+    def test_cargo_ilegivel_na_coluna_le_como_ausencia_e_avisa(self, db, caplog):
+        db.atualizar_concurso("SEFAZ SC", "edital publicado", "https://x/sefaz-sc")
+        # Texto que esta interface nunca grava: so arquivo corrompido explica.
+        db.conn.execute("UPDATE editais SET cargos = 'nao e lista' WHERE nome = 'SEFAZ SC'")
+        db.conn.commit()
+
+        with caplog.at_level("WARNING", logger="DatabaseManager"):
+            reg = db.buscar_registro("SEFAZ SC")
+
+        assert reg is not None
+        assert reg["nome"] == "SEFAZ SC"
+        assert reg["cargos"] is None
+        assert any(
+            "SEFAZ SC" in r.getMessage()
+            for r in caplog.records if r.levelno >= logging.WARNING
+        )
 
 
 class TestEstadoUsuario:
