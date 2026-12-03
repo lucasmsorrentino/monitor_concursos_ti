@@ -128,13 +128,10 @@ def _e_item_de_cargo(valor) -> bool:
     """Item valido de `cargos_aceitos`: texto com alguma letra ou digito.
 
     Item vazio, e item que `normalizar_nome` esvaziaria (so traco, so
-    pontuacao), nao sao palavra e nao casam cargo nenhum.
+    pontuacao), nao sao palavra e nao casam cargo nenhum; texto em branco
+    tambem nao tem letra nem digito, e cai na mesma recusa.
     """
-    return (
-        isinstance(valor, str)
-        and bool(valor.strip())
-        and any(caractere.isalnum() for caractere in valor)
-    )
+    return isinstance(valor, str) and any(caractere.isalnum() for caractere in valor)
 
 
 def _normalize_cargos_aceitos(valor, area: str, logger: logging.Logger) -> list[str] | None:
