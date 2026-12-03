@@ -3,7 +3,7 @@ id: T-038
 titulo: Filtro por nome de cargo, por area
 tipo: codigo
 nivel: M+
-status: backlog
+status: pronto
 repo: principal
 spec: [SPEC-005, R-125, R-126, R-127, R-128, R-129, R-130, R-131, R-132, R-133]
 depende_de: [T-037]
@@ -11,6 +11,7 @@ toca: [config/loader.py, src/core/filtro_cargo.py, src/core/bot.py, .env.example
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-03T15:24-03:00
 ---
 # T-038 · Filtro por nome de cargo, por area
 
@@ -146,3 +147,34 @@ ADR-0005 e na SPEC-003.
 artes visuais; se filosofia conta; e se ha corte geografico. As tres mudam a configuracao, nao o mecanismo, e
 o ticket tem de ficar pronto para qualquer resposta das tres. Se o aceite parecer pedir uma delas, leia de
 novo: nao pede.
+
+
+**Decisao do arquiteto: lista vazia NAO silencia (03/12/2026).** O ticket anterior mediu uma conflacao uma
+camada acima: em `src/scrapers/pci_mcp_scraper.py`, o mapeamento faz `list(bruto.get("cargos") or [])`, entao
+**chave ausente na resposta do servidor e lista de verdade vazia chegam as duas como lista vazia**. Sob o
+R-130 cru, lista vazia seria «nada casou» e o concurso nao geraria card: uma resposta incompleta do servidor
+viraria vaga perdida, calada. Isso briga com a regra do projeto de que erro nunca vira silencio.
+
+Portanto, para este ticket:
+- **So silencia concurso cuja lista tem nome e nenhum nome casa.** Esse e o caso que o R-130 quer: o filtro
+  olhou os cargos e recusou todos, e isso se registra com o motivo.
+- **Lista vazia e ausencia passam pelo filtro**, e o card sai como o de hoje (o R-125 ja manda isso para
+  ausencia; aqui a lista vazia recebe o mesmo tratamento). O motivo gravado, se houver, diz que a porta nao
+  informou cargo, nao que o filtro recusou. Sao coisas diferentes e o rastro tem de distinguir as duas.
+- **O conserto da conflacao nao e deste ticket.** Mexer no scraper esta fora do `toca`, e com a decisao acima
+  ela deixa de ser risco de silencio e passa a ser imprecisao: sobra um card em vez de faltar. Se der vontade
+  de consertar o scraper aqui, nao conserte: escreva como pendencia.
+
+**Duas outras pendencias do ticket anterior, medidas, que NAO mudam nada aqui.** Registro para o revisor nao
+as cobrar deste ticket:
+1. **A ultima porta vence.** Duas portas do PCI escrevendo a mesma linha na mesma rodada: a segunda lista
+   substitui a primeira. Hoje isso so acontece em TI, que roda `pci` e `pci_mcp` juntas, e TI **nao tera
+   filtro de cargo configurado**, entao nenhuma area filtrada corre esse risco agora. Depois da migracao da
+   secao 5 da SPEC-005, cada area nao TI fica com uma porta so, que e o que a ADR-0001 manda.
+2. **A fusao de linhas nao leva o cargo.** O `_fundir_na_casada` preserva estado do usuario, fase, prazo,
+   link e fonte, pela tabela da ADR-0005, e o cargo fica de fora como as colunas do v6. Na rodada seguinte a
+   porta regrava o cargo da linha que sobreviveu, entao a perda dura uma rodada. **Nao encoste na fusao:** ela
+   tem ADR, e mexer nela aqui e sair do escopo.
+
+## Histórico
+- 2026-12-03 15:24 backlog → pronto · liberado: dono aprovou as duas primeiras pecas da SPEC-005 em 03/12/2026

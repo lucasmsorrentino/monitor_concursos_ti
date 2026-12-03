@@ -3,14 +3,22 @@ id: T-037
 titulo: O cargo sobrevive da porta ate o card
 tipo: codigo
 nivel: M+
-status: backlog
+status: revisando
 repo: principal
 spec: [SPEC-005, R-121, R-122, R-123, R-124]
 depende_de: []
-toca: [src/database/manager.py, src/core/bot.py, tests/test_database_manager.py, tests/test_concurso_bot.py]
+toca: [src/database/manager.py, src/core/bot.py, tests/test_database_manager.py, tests/test_concurso_bot.py, CLAUDE.md, CLASS_DIAGRAM.md]
 recursos: []
 afinidade:
 retornos: 0
+atualizado: 2026-12-03T16:10-03:00
+branch: t/T-037-o-cargo-sobrevive-da-porta-ate-o-card
+executor: codex-terra
+executor_impl: glm
+corpo_lancado: 5c4f1fa667d9
+fora_do_toca: [CLASS_DIAGRAM.md, CLAUDE.md]
+ponta: a23a31024902348b158cfe351586190e9047ac9f
+executor_rev: codex-terra
 ---
 # T-037 · O cargo sobrevive da porta ate o card
 
@@ -114,3 +122,33 @@ mesmo modulo aparece nos dois.
 
 **Nao versione dado de producao.** O banco nao entra no repo. Se precisar de banco antigo para o teste de
 migracao, construa um no proprio teste com o `CREATE TABLE` do schema anterior.
+
+
+**Desvio aceito, e o `toca` corrigido depois da entrega (arquiteto, 03/12/2026).** O `CLAUDE.md` e o
+`CLASS_DIAGRAM.md` entraram no `toca`. O erro foi meu, na redacao: o `CLAUDE.md` descreve a tabela `editais`
+coluna a coluna e enumera a cadeia de migracao degrau por degrau, e o `CLASS_DIAGRAM.md` traz a assinatura de
+`atualizar_concurso` inteira. Acrescentar coluna e argumento sem tocar os dois deixa dois documentos do repo
+errados, e o implementador avisou em vez de escolher calado. **A licao e a mesma do ticket do numero no nome:**
+aceite que acrescenta campo a um contrato pede, dentro do `toca`, todo arquivo que descreve esse contrato.
+Conferi os dois diffs: um token no diagrama, e no `CLAUDE.md` o degrau v8, a descricao dos tres estados e a
+linha da cadeia de migracao. Nenhum dos dois cita id de ticket, so o artefato. Isto resolve ESCOPO e nada
+mais: se a coluna, a serializacao e as mutacoes provam o que dizem e julgamento do revisor, e nao antecipo
+nenhum dos tres.
+
+**Decisoes de implementacao que a spec nao fixava, e que aceito como estao:** nome `cargos` (a chave que os
+itens ja usam), serializacao em JSON da stdlib (sem dependencia nova, ordem preservada, `'[]'` diferente de
+`NULL` por construcao), decodificacao no `buscar_registro` para o filtro nunca ver JSON, e o schema numerado
+v8. As quatro estao dentro do molde do `cargos_total` e nao pedem volta.
+
+**Conferido por mim, nao aceito de relatorio (arquiteto, 03/12/2026).** O diff de `src/core/bot.py` e uma
+linha de codigo, um comentario e um paragrafo de docstring: **nenhum texto de mensagem mudou**, que era o
+aceite de risco deste ticket. Suite inteira em 820 verdes, rodada por mim no interpretador do projeto.
+Registro tambem o meu proprio tropeco, porque ele quase virou uma reprovacao falsa: na primeira vez rodei o
+pytest do Python do sistema e colhi 11 vermelhos em `TestFiltroSobreTextoVisivel` e `TestBackendLiteLLM`, que
+sao falta de dependencia opcional, nao defeito da entrega. O comando que vale e o do `esteira.json`.
+
+## Histórico
+- 2026-12-03 15:24 backlog → pronto · liberado: dono aprovou as duas primeiras pecas da SPEC-005 em 03/12/2026
+- 2026-12-03 15:24 pronto → fazendo · implementador · glm M+ high
+- 2026-12-03 16:09 fazendo → entregue · implementador: ENTREGUE · relatório T-037-implementador-1.md · 45 min · fora do toca: 2 arquivo(s)
+- 2026-12-03 16:10 entregue → revisando · revisor · codex-terra M+ high
