@@ -32,9 +32,11 @@ Casamento, por palavra inteira (R-128 e R-133):
 O padrao seguro (R-126): area sem a chave nao tem filtro (``None``), recusa
 cargo nenhum e deixa `aceitos` vazio, que e o que mantem o card identico ao
 de hoje. Lista vazia explicita (``[]``) e outra coisa: e filtro ligado que
-aceita cargo nenhum, e recusa todo cargo nomeado. Nao confundir com a lista
-de cargos DO CONCURSO: essa, vazia ou ausente, passa pelo filtro (regra 2),
-porque so silencia o concurso cuja lista tem nome e nenhum nome casa.
+aceita cargo nenhum, e recusa todo cargo nomeado. Esse estado so nasce de
+lista explicitamente vazia: lista que tinha item e de que nenhum saiu molde
+nao e filtro (``filtro_de_config``). Nao confundir com a lista de cargos DO
+CONCURSO: essa, vazia ou ausente, passa pelo filtro (regra 2), porque so
+silencia o concurso cuja lista tem nome e nenhum nome casa.
 
 Deterministico (R-129): nenhuma funcao daqui chama rede, LLM ou relogio.
 """
@@ -94,6 +96,14 @@ def filtro_de_config(valor) -> FiltroCargo | None:
     padrao, com aviso) e area sem filtro. Lista vira filtro com os itens de
     texto. Qualquer outro valor tambem e area sem filtro: o ``config/loader.py``
     ja o recusou, e uma string tratada como lista viraria tupla de letras.
+
+    Lista que tinha item e de que nenhum saiu molde (item que nao e texto,
+    ou cujo ``normalizar_nome`` e vazio) tambem e area sem filtro. ``itens``
+    vazio e o unico estado que recusa todo cargo, e so a lista explicitamente
+    vazia (``[]``) chega nele. Montado direto, sem passar pelo loader, o
+    filtro da a mesma guarda que o loader daria, mas nao avisa: o modulo e
+    puro, e quem loga e o loader. Item que e molde nao se perde nem invalida
+    os outros; invalidar a chave inteira por um item ruim e regra do loader.
     """
     if not isinstance(valor, (list, tuple)):
         return None

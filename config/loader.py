@@ -128,11 +128,13 @@ def _normalize_pci_mcp_cargos(valor) -> list[str]:
 
 
 def _e_item_de_cargo(valor) -> bool:
-    """Item valido de `cargos_aceitos`: texto com alguma letra ou digito.
+    """Item valido de `cargos_aceitos`: texto cujo `normalizar_nome` nao e vazio.
 
-    Item vazio, e item que `normalizar_nome` esvaziaria (so traco, so
-    pontuacao), nao sao palavra e nao casam cargo nenhum; texto em branco
-    tambem nao tem letra nem digito, e cai na mesma recusa.
+    E a mesma funcao com que o filtro de cargo (`src/core/filtro_cargo.py`)
+    normaliza o item, entao existe uma definicao so de item valido nos dois
+    modulos. Item vazio ou em branco, item so de traco ou pontuacao, e letra
+    fora do ASCII (`中`, `αλφα`), que `normalizar_nome` descarta porque so
+    preserva `a-z` e `0-9`, nao sao palavra e nao casam cargo nenhum.
     """
     return isinstance(valor, str) and bool(normalizar_nome(valor))
 
@@ -147,10 +149,13 @@ def _normalize_cargos_aceitos(valor, area: str, logger: logging.Logger) -> list[
     no padrao.
 
     Config invalida loga warning e cai no padrao `None` (fail-open): valor
-    que nao e lista nem CSV, item que nao e texto, item vazio e item sem
-    letra nem digito. Um item invalido invalida a lista inteira, porque cada
+    que nao e lista nem CSV, item que nao e texto, e item cujo
+    `normalizar_nome` e vazio (vazio, em branco, so pontuacao, letra fora
+    do ASCII). Um item invalido invalida a lista inteira, porque cada
     normalizador decide uma chave inteira; lista pela metade recusaria
-    cargo que a area quis aceitar, e ninguem veria onde.
+    cargo que a area quis aceitar, e ninguem veria onde. Aceito, um item que
+    o filtro esvazia faria um filtro sem molde nenhum, que recusa todo cargo
+    sem aviso: indistinguivel da lista vazia deliberada.
     """
     if valor is _AUSENTE:
         return None
