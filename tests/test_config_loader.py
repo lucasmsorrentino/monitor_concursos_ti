@@ -627,15 +627,15 @@ class TestCargosAceitos:
         assert len(avisos) == 1
 
     @pytest.mark.parametrize(
-        "valor",
+        "valor, item_ruim",
         [
-            pytest.param(["中"], id="isolado"),
-            pytest.param(["αλφα"], id="isolado-em-grego"),
-            pytest.param(["artes", "中"], id="misto-com-item-valido"),
+            pytest.param(["中"], "中", id="isolado"),
+            pytest.param(["αλφα"], "αλφα", id="isolado-em-grego"),
+            pytest.param(["artes", "中"], "中", id="misto-com-item-valido"),
         ],
     )
     def test_item_que_normaliza_vazio_invalida_a_chave_inteira_e_avisa(
-        self, monkeypatch, logger, caplog, valor
+        self, monkeypatch, logger, caplog, valor, item_ruim
     ):
         """Letra fora do ASCII e item invalido, isolado ou no meio de itens validos.
 
@@ -659,7 +659,7 @@ class TestCargosAceitos:
         ]
         assert len(avisos) == 1
         # O aviso diz o que foi recusado, para o dono achar o erro de digitacao.
-        assert "中" in avisos[0]
+        assert item_ruim in avisos[0]
 
     def test_config_valida_nao_avisa(self, monkeypatch, logger, caplog):
         with caplog.at_level(logging.WARNING):
