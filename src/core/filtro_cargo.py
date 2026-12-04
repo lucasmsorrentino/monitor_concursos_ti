@@ -97,7 +97,10 @@ def filtro_de_config(valor) -> FiltroCargo | None:
     """
     if not isinstance(valor, (list, tuple)):
         return None
-    return FiltroCargo(tuple(item for item in valor if isinstance(item, str)))
+    filtro = FiltroCargo(tuple(item for item in valor if isinstance(item, str)))
+    if valor and not filtro.itens:
+        return None
+    return filtro
 
 
 def _nomes(cargos) -> list[str]:

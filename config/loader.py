@@ -19,6 +19,8 @@ import logging
 import math
 import os
 
+from src.utils.text import normalizar_nome
+
 
 def _parse_chat_ids(raw_value: str | None, fallback: str | None) -> list[str]:
     """Converte chat_ids em lista, aceitando CSV no .env."""
@@ -132,7 +134,7 @@ def _e_item_de_cargo(valor) -> bool:
     pontuacao), nao sao palavra e nao casam cargo nenhum; texto em branco
     tambem nao tem letra nem digito, e cai na mesma recusa.
     """
-    return isinstance(valor, str) and any(caractere.isalnum() for caractere in valor)
+    return isinstance(valor, str) and bool(normalizar_nome(valor))
 
 
 def _normalize_cargos_aceitos(valor, area: str, logger: logging.Logger) -> list[str] | None:
