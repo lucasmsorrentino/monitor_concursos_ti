@@ -4,9 +4,10 @@ Suporta dois formatos:
 1) Legado (single-area): usa URL_ALVO + TELEGRAM_CHAT_ID.
 2) Multi-area: usa MONITOR_TARGETS_JSON com lista de alvos.
 
-Os dois caminhos devolvem, em cada alvo, as dez chaves por area da
+Os dois caminhos devolvem, em cada alvo, as chaves por area: as dez da
 SPEC-001 (secao 3.6) — a porta do MCP, a elegibilidade, o freio de
-renotificacao e a saude das fontes — com padrao seguro: valor invalido
+renotificacao e a saude das fontes — e a da SPEC-005 (secao 3.2), o filtro
+de cargo (`cargos_aceitos`). Todas com padrao seguro: valor invalido
 loga aviso e cai no padrao, nunca no modo agressivo, e lista
 vazia explicita e respeitada.
 """
@@ -17,6 +18,8 @@ import json
 import logging
 import math
 import os
+
+from src.utils.text import normalizar_nome
 
 
 def _parse_chat_ids(raw_value: str | None, fallback: str | None) -> list[str]:
@@ -124,6 +127,51 @@ def _normalize_pci_mcp_cargos(valor) -> list[str]:
     return _split_csv_ou_lista(valor)
 
 
+def _e_item_de_cargo(valor) -> bool:
+    """Item valido de `cargos_aceitos`: texto cujo `normalizar_nome` nao e vazio.
+
+    E a mesma funcao com que o filtro de cargo (`src/core/filtro_cargo.py`)
+    normaliza o item, entao existe uma definicao so de item valido nos dois
+    modulos. Item vazio ou em branco, item so de traco ou pontuacao, e letra
+    fora do ASCII (`中`, `αλφα`), que `normalizar_nome` descarta porque so
+    preserva `a-z` e `0-9`, nao sao palavra e nao casam cargo nenhum.
+    """
+    return isinstance(valor, str) and bool(normalizar_nome(valor))
+
+
+def _normalize_cargos_aceitos(valor, area: str, logger: logging.Logger) -> list[str] | None:
+    """Normaliza `cargos_aceitos`, a lista do filtro de cargo da area.
+
+    Devolve `None` quando a area fica sem filtro de cargo, e a lista dos
+    itens (sem as bordas, na ordem e na caixa escritas) quando a area tem
+    filtro. Lista vazia explicita e devolvida vazia: e filtro ligado que
+    aceita cargo nenhum, escolha valida como `ufs_sem_corte: []`, e nao cai
+    no padrao.
+
+    Config invalida loga warning e cai no padrao `None` (fail-open): valor
+    que nao e lista nem CSV, item que nao e texto, e item cujo
+    `normalizar_nome` e vazio (vazio, em branco, so pontuacao, letra fora
+    do ASCII). Um item invalido invalida a lista inteira, porque cada
+    normalizador decide uma chave inteira; lista pela metade recusaria
+    cargo que a area quis aceitar, e ninguem veria onde. Aceito, um item que
+    o filtro esvazia faria um filtro sem molde nenhum, que recusa todo cargo
+    sem aviso: indistinguivel da lista vazia deliberada.
+    """
+    if valor is _AUSENTE:
+        return None
+    itens = valor.split(",") if isinstance(valor, str) else valor
+    if not isinstance(itens, (list, tuple)) or not all(
+        _e_item_de_cargo(item) for item in itens
+    ):
+        logger.warning(
+            f"cargos_aceitos invalido para {area}: {valor!r} (esperado: lista "
+            f"de palavras). Usando sem filtro de cargo: a area nao recusa "
+            f"cargo nenhum."
+        )
+        return None
+    return [item.strip() for item in itens]
+
+
 def _normalize_escolha(
     valor, area: str, chave: str, validos: set[str], padrao: str, logger: logging.Logger
 ) -> str:
@@ -206,7 +254,8 @@ def _normalize_inteiro_positivo(
 
 
 def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
-    """Monta as dez chaves por area (SPEC-001, secao 3.6) dos valores crus.
+    """Monta as chaves por area dos valores crus: as dez da SPEC-001 (secao
+    3.6) e `cargos_aceitos`, o filtro de cargo da SPEC-005 (secao 3.2).
 
     `bruto` aceita tanto o objeto do MONITOR_TARGETS_JSON quanto variaveis
     de ambiente do modo legado embrulhadas em _env_opcional, porque a
@@ -224,6 +273,9 @@ def _config_por_area(bruto: dict, area: str, logger: logging.Logger) -> dict:
     return {
         "pci_mcp": pci_mcp,
         "pci_mcp_cargos": pci_mcp_cargos,
+        "cargos_aceitos": _normalize_cargos_aceitos(
+            bruto.get("cargos_aceitos", _AUSENTE), area, logger
+        ),
         "filtro_salarial": _normalize_escolha(
             bruto.get("filtro_salarial", _AUSENTE),
             area,
@@ -355,6 +407,7 @@ def load_monitor_targets(logger: logging.Logger) -> list[dict]:
     legacy_config_area = _config_por_area({
         "pci_mcp": _env_opcional("PCI_MCP"),
         "pci_mcp_cargos": _env_opcional("PCI_MCP_CARGOS"),
+        "cargos_aceitos": _env_opcional("CARGOS_ACEITOS"),
         "filtro_salarial": _env_opcional("FILTRO_SALARIAL"),
         "corte_fora_sul": _env_opcional("CORTE_FORA_SUL"),
         "ufs_sem_corte": _env_opcional("UFS_SEM_CORTE"),

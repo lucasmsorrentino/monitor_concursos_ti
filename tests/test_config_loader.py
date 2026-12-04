@@ -33,6 +33,7 @@ def _clear_env(monkeypatch):
         "ESFERAS_SEM_CORTE",
         "CARGOS_TOTAL_INFLADO",
         "RESUMO_FILTRADOS",
+        "CARGOS_ACEITOS",
     ):
         monkeypatch.delenv(var, raising=False)
 
@@ -528,3 +529,147 @@ class TestAvisosDaPortaMcp:
         ]
         assert len(avisos) == 1
         assert "pci_nacional" in avisos[0]
+
+
+# Config invalida do filtro de cargo, caso por caso (SPEC-005, R-131): a
+# lista que nao e lista, o item que nao e texto ou que e vazio.
+CONFIG_INVALIDA = [
+    pytest.param(None, id="null-explicito"),
+    pytest.param(5, id="numero"),
+    pytest.param(True, id="booleano"),
+    pytest.param({"palavra": "arte"}, id="dicionario"),
+    pytest.param(["arte", ""], id="item-vazio"),
+    pytest.param(["arte", "   "], id="item-em-branco"),
+    pytest.param(["arte", "-"], id="item-sem-letra-nem-digito"),
+    pytest.param(["arte", 5], id="item-numero"),
+    pytest.param(["arte", None], id="item-null"),
+    pytest.param(["arte", ["artes"]], id="item-lista"),
+]
+
+
+class TestCargosAceitos:
+    """O filtro de cargo e chave por area (SPEC-005, secao 3.2, R-126 e R-131).
+
+    Ausente, a chave e `None`: area sem filtro, que nao recusa cargo nenhum.
+    Lista vazia explicita chega vazia, e o filtro fica ligado sem aceitar
+    cargo nenhum. Config invalida cai no padrao, com aviso no log.
+    """
+
+    def test_area_sem_a_chave_nao_tem_filtro_de_cargo(self, monkeypatch, logger):
+        alvos = _carregar_alvos(monkeypatch, logger, [_alvo_minimo()])
+
+        assert alvos["TI"]["cargos_aceitos"] is None
+
+    def test_padrao_vale_no_modo_legado(self, monkeypatch, logger):
+        monkeypatch.setenv("URL_ALVO", "https://legacy.com/ti")
+
+        (alvo,) = load_monitor_targets(logger)
+
+        assert alvo["cargos_aceitos"] is None
+
+    def test_lista_vazia_explicita_chega_vazia_e_nao_vira_sem_filtro(
+        self, monkeypatch, logger
+    ):
+        alvos = _carregar_alvos(monkeypatch, logger, [
+            _alvo_minimo(cargos_aceitos=[]),
+        ])
+
+        assert alvos["TI"]["cargos_aceitos"] == []
+        assert alvos["TI"]["cargos_aceitos"] is not None
+
+    def test_lista_aceita_lista_ou_csv_e_tira_as_bordas(self, monkeypatch, logger):
+        alvos = _carregar_alvos(monkeypatch, logger, [
+            _alvo_minimo(area="A1", cargos_aceitos=[" arte ", "professor artes"]),
+            _alvo_minimo(area="A2", cargos_aceitos="artes, professor arte"),
+        ])
+
+        assert alvos["A1"]["cargos_aceitos"] == ["arte", "professor artes"]
+        assert alvos["A2"]["cargos_aceitos"] == ["artes", "professor arte"]
+
+    def test_uma_area_com_filtro_de_cargo_nao_afeta_a_outra(
+        self, monkeypatch, logger
+    ):
+        alvos = _carregar_alvos(monkeypatch, logger, [
+            _alvo_minimo(area="ARTES", cargos_aceitos=["artes"]),
+            {"area": "TI", "url": "https://e.com/ti", "chat_ids": ["222"]},
+        ])
+
+        assert alvos["ARTES"]["cargos_aceitos"] == ["artes"]
+        assert alvos["TI"]["cargos_aceitos"] is None
+
+    def test_variavel_do_modo_legado_chega_ao_alvo(self, monkeypatch, logger):
+        monkeypatch.setenv("URL_ALVO", "https://legacy.com/ti")
+        monkeypatch.setenv("CARGOS_ACEITOS", "artes, professor arte")
+
+        (alvo,) = load_monitor_targets(logger)
+
+        assert alvo["cargos_aceitos"] == ["artes", "professor arte"]
+
+    @pytest.mark.parametrize("valor", CONFIG_INVALIDA)
+    def test_config_invalida_cai_no_padrao_e_avisa(
+        self, monkeypatch, logger, caplog, valor
+    ):
+        """Valor invalido nao vira filtro: a area fica sem filtro, e o log diz.
+
+        Fail-open (R-131): a alternativa seria entregar a lista quebrada ao
+        filtro, que recusaria todo cargo e silenciaria a area.
+        """
+        with caplog.at_level(logging.WARNING):
+            alvos = _carregar_alvos(monkeypatch, logger, [
+                _alvo_minimo(cargos_aceitos=valor),
+            ])
+
+        assert alvos["TI"]["cargos_aceitos"] is None
+        avisos = [
+            rec.getMessage() for rec in caplog.records
+            if rec.levelno == logging.WARNING and "cargos_aceitos" in rec.getMessage()
+        ]
+        assert len(avisos) == 1
+
+    @pytest.mark.parametrize(
+        "valor, item_ruim",
+        [
+            pytest.param(["中"], "中", id="isolado"),
+            pytest.param(["αλφα"], "αλφα", id="isolado-em-grego"),
+            pytest.param(["artes", "中"], "中", id="misto-com-item-valido"),
+        ],
+    )
+    def test_item_que_normaliza_vazio_invalida_a_chave_inteira_e_avisa(
+        self, monkeypatch, logger, caplog, valor, item_ruim
+    ):
+        """Letra fora do ASCII e item invalido, isolado ou no meio de itens validos.
+
+        O loader e o filtro de cargo tem uma definicao so de item valido: a
+        do `normalizar_nome`, que so preserva letras ASCII e digitos. `中` e
+        letra, mas some na normalizacao: aceito, virava filtro sem molde
+        nenhum, que recusa todo cargo calado, igual a lista vazia explicita
+        (a escolha deliberada de nao aceitar cargo nenhum). Um item assim
+        invalida a chave inteira, que cai no padrao `None` com aviso (R-131);
+        a lista vazia continua valida e respeitada, e e o outro teste.
+        """
+        with caplog.at_level(logging.WARNING):
+            alvos = _carregar_alvos(monkeypatch, logger, [
+                _alvo_minimo(cargos_aceitos=valor),
+            ])
+
+        assert alvos["TI"]["cargos_aceitos"] is None
+        avisos = [
+            rec.getMessage() for rec in caplog.records
+            if rec.levelno == logging.WARNING and "cargos_aceitos" in rec.getMessage()
+        ]
+        assert len(avisos) == 1
+        # O aviso diz o que foi recusado, para o dono achar o erro de digitacao.
+        assert item_ruim in avisos[0]
+
+    def test_config_valida_nao_avisa(self, monkeypatch, logger, caplog):
+        with caplog.at_level(logging.WARNING):
+            _carregar_alvos(monkeypatch, logger, [
+                _alvo_minimo(area="A1", cargos_aceitos=["arte", "artes"]),
+                _alvo_minimo(area="A2", cargos_aceitos=[]),
+                _alvo_minimo(area="A3"),
+            ])
+
+        assert not [
+            rec for rec in caplog.records
+            if "cargos_aceitos" in rec.getMessage()
+        ]
