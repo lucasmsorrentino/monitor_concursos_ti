@@ -1,11 +1,11 @@
 # Mapa de trabalho — monitor-concursos
 
-> Gerado por `esteira.py mapa` em 2026-12-03 17:03. Não edite à mão: mude os tickets e gere de novo.
+> Gerado por `esteira.py mapa` em 2026-12-03 21:27. Não edite à mão: mude os tickets e gere de novo.
 
 ## Resumo
 
-- 38 tickets: 3 backlog, 1 pronto, 34 integrado
-- Caminho crítico restante (peso 9): T-037 → T-038 → T-019 → T-030
+- 38 tickets: 3 backlog, 35 integrado
+- Caminho crítico restante (peso 6): T-015 → T-019 → T-030
 - Ondas: 11; paralelismo máximo: 18 tickets numa onda
 - Validação: 0 erro(s), 0 aviso(s)
 
@@ -27,14 +27,14 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-008 | P+ | glm-flash (high) | principal | integrado | Script de diagnostico da producao |
 | T-013 | M- | glm | principal | integrado | Matar as nove mutacoes que sobreviveram na decisao de elegibilidade |
 | T-014 | M- | glm | principal | integrado | Matar as mutacoes sobreviventes na esfera e na porta do MCP |
-| T-015 | M- | glm | principal | integrado | Estreitar as assercoes frouxas do loader, do bot e do resumo |
+| T-015 ★ | M- | glm | principal | integrado | Estreitar as assercoes frouxas do loader, do bot e do resumo |
 | T-016 | P- | glm-flash | principal | integrado | A porta do MCP e o filtro no retrato do diagnostico |
 | T-017 | M- | glm | principal | integrado | Conferir que a rechave de fonte nao perdeu concurso |
 | T-018 | P- | glm-flash | principal | integrado | ADR do fuso: banco em UTC, log em hora local |
 | T-020 | G- | opus (high) | principal | integrado | Identidade do concurso: o pci_id que discorda vence o nome |
 | T-021 | M- | glm | principal | integrado | Cota da LLM com hora de reset nao e falha generica |
 | T-025 | P- | glm-flash | principal | integrado | Secao 8 do DIAGNOSTICO.md defasada desde a porta do MCP |
-| T-037 ★ | M+ | glm (high) | principal | integrado | O cargo sobrevive da porta ate o card |
+| T-037 | M+ | glm (high) | principal | integrado | O cargo sobrevive da porta ate o card |
 
 ### Onda 1 — depois de T-004, T-006, T-020, T-021, T-037 (5 em paralelo)
 
@@ -44,7 +44,7 @@ Tudo numa onda pode rodar em paralelo; uma onda só começa quando as dependênc
 | T-022 | P+ | glm-flash (high) | principal | integrado | O catch-up horario nao roda antes do reset conhecido |
 | T-023 | M- | glm | principal | backlog | Reparar as cinco linhas de identidade colidida |
 | T-026 | M- | glm | principal | integrado | Colisao de identidade tambem chega ao alerta do dia |
-| T-038 ★ | M+ | glm (high) | principal | pronto | Filtro por nome de cargo, por area |
+| T-038 | M+ | glm (high) | principal | integrado | Filtro por nome de cargo, por area |
 
 ### Onda 2 — depois de T-001, T-002, T-003, T-005, T-007, T-009, T-021, T-026 (2 em paralelo)
 
@@ -228,7 +228,7 @@ graph LR
   T029 --> T036
   T037 --> T038
   classDef integrado fill:#d1fae5,stroke:#059669
-  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T027,T028,T029,T031,T032,T033,T034,T035,T036,T037 integrado
+  class T001,T002,T003,T004,T005,T006,T007,T008,T009,T010,T011,T012,T013,T014,T015,T016,T017,T018,T020,T021,T022,T024,T025,T026,T027,T028,T029,T031,T032,T033,T034,T035,T036,T037,T038 integrado
   classDef critico stroke-width:3px
-  class T037,T038,T019,T030 critico
+  class T015,T019,T030 critico
 ```
