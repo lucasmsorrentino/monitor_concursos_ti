@@ -626,6 +626,41 @@ class TestCargosAceitos:
         ]
         assert len(avisos) == 1
 
+    @pytest.mark.parametrize(
+        "valor",
+        [
+            pytest.param(["中"], id="isolado"),
+            pytest.param(["αλφα"], id="isolado-em-grego"),
+            pytest.param(["artes", "中"], id="misto-com-item-valido"),
+        ],
+    )
+    def test_item_que_normaliza_vazio_invalida_a_chave_inteira_e_avisa(
+        self, monkeypatch, logger, caplog, valor
+    ):
+        """Letra fora do ASCII e item invalido, isolado ou no meio de itens validos.
+
+        O loader e o filtro de cargo tem uma definicao so de item valido: a
+        do `normalizar_nome`, que so preserva letras ASCII e digitos. `中` e
+        letra, mas some na normalizacao: aceito, virava filtro sem molde
+        nenhum, que recusa todo cargo calado, igual a lista vazia explicita
+        (a escolha deliberada de nao aceitar cargo nenhum). Um item assim
+        invalida a chave inteira, que cai no padrao `None` com aviso (R-131);
+        a lista vazia continua valida e respeitada, e e o outro teste.
+        """
+        with caplog.at_level(logging.WARNING):
+            alvos = _carregar_alvos(monkeypatch, logger, [
+                _alvo_minimo(cargos_aceitos=valor),
+            ])
+
+        assert alvos["TI"]["cargos_aceitos"] is None
+        avisos = [
+            rec.getMessage() for rec in caplog.records
+            if rec.levelno == logging.WARNING and "cargos_aceitos" in rec.getMessage()
+        ]
+        assert len(avisos) == 1
+        # O aviso diz o que foi recusado, para o dono achar o erro de digitacao.
+        assert "中" in avisos[0]
+
     def test_config_valida_nao_avisa(self, monkeypatch, logger, caplog):
         with caplog.at_level(logging.WARNING):
             _carregar_alvos(monkeypatch, logger, [

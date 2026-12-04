@@ -161,3 +161,28 @@ def test_filtro_de_config_ignora_valor_que_nao_e_lista():
     assert filtro_de_config("artes") is None
     assert filtro_de_config(5) is None
     assert filtro_de_config(["artes"]) == FiltroCargo(("artes",))
+
+
+def test_lista_que_tinha_item_e_ficou_sem_molde_nao_e_filtro():
+    """Lista com item que nenhum vira molde e area sem filtro, nao filtro que recusa tudo.
+
+    `itens` vazio e o unico estado que recusa todo cargo, e so a lista
+    explicitamente vazia (`[]`) chega nele por direito. Quem monta o filtro
+    direto, sem passar pelo loader, recebe a mesma guarda: item cujo
+    `normalizar_nome` e vazio (`中` e letra, mas so ASCII sobrevive; so
+    traco; so pontuacao) ou que nao e texto nao e molde, e a lista que so
+    tinha isso vira `None`. O modulo segue puro: quem avisa no log e o
+    loader.
+    """
+    vagas = ["PEB II - ARTES"]
+
+    assert filtro_de_config(["中"]) is None
+    assert filtro_de_config(["-", "!!!"]) is None
+    assert filtro_de_config([5, None]) is None
+    assert _veredito(["中"], vagas) == VereditoCargo(True, "sem_filtro")
+    # O item que e molde nao se perde: a lista continua filtro com ele.
+    # Invalidar a chave inteira por um item ruim e regra do loader.
+    assert filtro_de_config(["artes", "中"]).itens == ("artes",)
+    # A lista explicitamente vazia continua sendo o filtro que aceita cargo nenhum.
+    assert filtro_de_config([]) == FiltroCargo(())
+    assert _veredito([], vagas).entra is False

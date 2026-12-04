@@ -3622,6 +3622,56 @@ class TestFiltroDeCargo:
         assert gravacoes[0]["motivo_filtro"] == self.RECUSA
         assert gravacoes[1].get("elegibilidade") is None
 
+    @pytest.mark.parametrize(
+        "cargos_aceitos, pelo_loader",
+        [
+            pytest.param(["中"], True, id="pelo-loader-isolado"),
+            pytest.param(["artes", "中"], True, id="pelo-loader-misto"),
+            pytest.param(["中"], False, id="direto-ao-bot"),
+        ],
+    )
+    def test_cargos_aceitos_sem_palavra_nenhuma_nao_suprime_o_card(
+        self, mock_deps, base_config, mocker, monkeypatch, caplog,
+        cargos_aceitos, pelo_loader,
+    ):
+        """Item que e letra mas some no `normalizar_nome` nao silencia a area: o card sai.
+
+        Pelo loader, o item invalida a chave e a area fica sem filtro, com
+        aviso; escrito direto na config do bot, o proprio filtro nao monta
+        filtro sem molde. Nos dois caminhos o concurso de cargo nomeado gera
+        o card de hoje, sem linha de cargo, em vez de cair no filtro que
+        recusa todo cargo calado.
+        """
+        if pelo_loader:
+            monkeypatch.setenv("MONITOR_TARGETS_JSON", json.dumps([{
+                "area": "TI", "display_name": "Tecnologia",
+                "url": "https://e.com", "chat_ids": ["111"],
+                "pci_mcp": True, "pci_mcp_cargos": ["arte"],
+                "filtro_salarial": "ativo",
+                "cargos_aceitos": cargos_aceitos,
+            }]))
+            monkeypatch.delenv("TELEGRAM_TOKEN", raising=False)
+        item = _item_mcp(**LUIZ_ALVES_SC, cargos=[self.ACEITO])
+        self._montar_mcp(mock_deps, base_config, mocker, [item], salarial="ativo")
+
+        with caplog.at_level(logging.WARNING):
+            if pelo_loader:
+                (alvo,) = load_monitor_targets(logging.getLogger("teste_filtro_de_cargo"))
+                ConcursoBot({**base_config, **alvo}).executar()
+            else:
+                base_config["cargos_aceitos"] = cargos_aceitos
+                ConcursoBot(base_config).executar()
+
+        textos = self._cards_de_concurso(mock_deps)
+        assert len(textos) == 1
+        assert textos[0] == self.CARD_NOVO.format(data=_amanha(), cargo="")
+        avisos = [
+            rec.getMessage() for rec in caplog.records
+            if rec.levelno == logging.WARNING and "cargos_aceitos" in rec.getMessage()
+        ]
+        # Pelo loader o aviso sai; direto ao bot, o filtro e puro e nao avisa.
+        assert len(avisos) == (1 if pelo_loader else 0)
+
     # Os cards de NOVO e de ATUALIZACAO, escritos a mao a partir do texto do
     # bot. `{data}` e o prazo que o item traz; `{cargo}` e a linha do cargo,
     # e vazia e o card de hoje, palavra por palavra.
@@ -3693,6 +3743,62 @@ class TestFiltroDeCargo:
         textos = self._cards_de_concurso(mock_deps)
         assert len(textos) == 1
         # Linha de cargo vazia: o card de hoje, palavra por palavra.
+        assert textos[0] == card.format(data=_amanha(), cargo="")
+
+    @pytest.mark.parametrize("caso", ["area-sem-a-chave", "lista-sem-nome", "gran"])
+    def test_card_de_atualizacao_sem_filtro_sai_identico_ao_de_hoje(
+        self, mock_deps, base_config, mocker, caso
+    ):
+        """Sem filtro na area, ou sem cargo na linha, o card de ATUALIZACAO e o de hoje.
+
+        Os mesmos tres casos do card de NOVO, no card que tambem recebe a
+        linha de cargo. Com a linha vazia, o Status e o link ficam colados
+        como antes: `Status` mais quebra de linha, nada, e quebra de linha
+        antes do link dao o espaco em branco de sempre, palavra por palavra.
+        """
+        card_do_gran = (
+            "<b>🔔 ATUALIZAÇÃO - Tecnologia: Concurso do Gran</b>\n\n"
+            "📈 <b>Edital publicado → Inscrições abertas</b>\n"
+            "📅 <b>Inscrições até:</b> {data}\n\n"
+            "📝 <b>Status:</b> edital publicado\n"
+            "{cargo}"
+            "\n🔗 <a href='https://example.com/gran'>Clique aqui para ver os detalhes</a>"
+        )
+        montagem = {
+            "area-sem-a-chave": (
+                None,
+                [_item_mcp(**LUIZ_ALVES_SC, cargos=["TECNICO EM ARTES PLASTICAS", "ARTESAO"])],
+                self.CARD_ATUALIZACAO,
+            ),
+            "lista-sem-nome": (
+                ["artes"], [_item_mcp(**LUIZ_ALVES_SC, cargos=[])], self.CARD_ATUALIZACAO
+            ),
+            "gran": (["artes"], [], card_do_gran),
+        }
+        aceitos, itens, card = montagem[caso]
+        self._montar_mcp(mock_deps, base_config, mocker, itens, salarial="ativo")
+        if aceitos is not None:
+            base_config["cargos_aceitos"] = aceitos
+        if caso == "gran":
+            mock_deps["scraper"].capturar_concursos.return_value = ["<h3>bloco</h3>"]
+            mock_deps["ai"].extrair_dados.return_value = {
+                "ignorar": False, "nome": "Concurso do Gran",
+                "status": "edital publicado", "link": "https://example.com/gran",
+                "fase": "inscricoes_abertas", "data_fim_inscricao": _amanha(),
+                "data_referencia": None,
+            }
+        # A linha ja existe, vista por ultimo em `edital_publicado` e sem
+        # prazo: a rodada traz fase mais avancada e prazo novo, transicao real.
+        mock_deps["db"].buscar_registro.return_value = {
+            "id": 7, "estado_usuario": "ativo", "fase": "edital_publicado",
+            "data_fim_inscricao": None, "elegibilidade": "elegivel",
+            "motivo_filtro": "sul",
+        }
+
+        ConcursoBot(base_config).executar()
+
+        textos = self._cards_de_concurso(mock_deps)
+        assert len(textos) == 1
         assert textos[0] == card.format(data=_amanha(), cargo="")
 
     @pytest.mark.parametrize(
