@@ -136,9 +136,17 @@ Duas consequencias que sao o ponto da decisao:
 3. **O rastro do que foi recusado existe** (R-130) porque a primeira versao da lista de cargos vai estar
    errada, e o jeito de corrigi-la com numero em vez de palpite e poder ler o que ela deixou de fora.
 
-## 5. Fora de escopo
+4. **As cinco decisoes de conteudo foram respondidas em 05/12/2026**, e estao na secao 7 do
+   `docs/PLANO-BUSCA-POR-CARGO.md` com a medida de cada uma. Em resumo, e para esta spec: a area de
+   educacao passa a ser a familia `assuntos educacionais` (o TAE da carreira PCC-TAE), artes aceita so
+   docencia e inclui dança, filosofia sai, as duas areas recebem o corte salarial de TI, e o Gran de
+   educacao e estreitado por palavra-chave em vez de desligado por codigo. **Nada disso muda um requisito
+   desta spec:** os R-121 a R-133 sao o mecanismo, e as cinco respostas sao conteudo, que vive na
+   configuracao. A secao 5 abaixo fica historica.
 
-Tudo abaixo e decisao aberta do dono, listada em `docs/PLANO-BUSCA-POR-CARGO.md`, secao 7. Nenhum ticket desta
+## 5. Fora de escopo (historico: respondido em 05/12/2026, ver a decisao 4 acima)
+
+Era decisao aberta do dono quando esta spec nasceu, listada em `docs/PLANO-BUSCA-POR-CARGO.md`, secao 7. Nenhum ticket desta
 spec toca nada disto:
 
 1. **A area de educacao.** Medido que o requisito «licenciatura em qualquer graduacao» nao existe em campo

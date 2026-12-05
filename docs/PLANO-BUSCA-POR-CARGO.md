@@ -184,15 +184,107 @@ alvo sem `url` e descartado inteiro em `config/loader.py`, levando as portas do 
 3. Peca 3 e peca 4 para sociologia e artes, que ja ficam prontas com as definicoes que o dono deu.
 4. Educacao entra quando o dono escolher entre (a), (b) e (c).
 
-## 7. Decisoes que faltam, e nenhum ticket nasce antes delas
+## 7. As cinco decisoes, RESPONDIDAS pelo dono em 05/12/2026
 
-1. **Educacao: (a), (b) ou (c)?** Bloqueia a area inteira.
-2. **Artes inclui musica, teatro, danca e artes visuais?** «Apenas professor de artes» nao diz. Medido:
-   `artes visuais` 2, `educacao artistica` 5, e existem cargos como MONITOR - ARTES CENICAS. A resposta muda a
-   lista de termos e a de filtro.
-3. **Filosofia conta?** A configuracao de hoje busca `professor-de-filosofia`, e a definicao do dono nao cita
-   filosofia. Licenciatura em ciencias sociais costuma habilitar as duas, e muito edital junta
-   sociologia/filosofia no mesmo cargo.
-4. **Tem corte geografico?** Artes da 135 concursos no pais. A area de TI tem corte por teto e por UF
-   (`corte_fora_sul`, `ufs_sem_corte`); as duas outras areas nao tem chave nenhuma.
-5. **O Gran de educacao fica ligado?** 54 blocos por rodada, 71 linhas, pagina topica.
+Cada uma vem com o que ele respondeu e com a medida que sustentou ou corrigiu a pergunta. Medidas de
+05/12/2026, pela porta do MCP, sem LLM.
+
+1. **Educacao: nenhum dos tres caminhos como estavam escritos.** Ele deu o nome do cargo que a definicao
+   queria dizer: **TECNICO EM ASSUNTOS EDUCACIONAIS**, da carreira PCC-TAE dos institutos e universidades
+   federais, e pediu que eu procurasse os semelhantes («nao devem ser muitos»). Procurei, e ele estava certo:
+   - No PCI hoje, `assuntos educacionais` da **3 concursos**: `TECNICO EM ASSUNTOS EDUCACIONAIS` (IFFar,
+     federal) e `ESPECIALISTA EM ASSUNTOS EDUCACIONAIS` (prefeituras de Sao Bento do Sul e Biguacu, SC).
+   - Procurei outras familias e **nenhuma serve**: `ESPECIALISTA EM EDUCACAO` em MG e RS e supervisao ou
+     orientacao escolar (pede Pedagogia), `TECNICO ADMINISTRATIVO EDUCACIONAL` e administrativo, e
+     `analista educacional` e `analista de educacao basica` dao **zero** concursos.
+   - Na web, o requisito nao tem forma fixa: o edital do IFSC 02/2026 pede «Pedagogia ou Licenciatura em
+     qualquer area do conhecimento», a UFPel diz «Pedagogia ou Licenciaturas», e o concurso da PF de 2004
+     distribuiu as vagas de TAE entre licenciaturas **especificas**. A frase «licenciatura em qualquer area»
+     nao e padronizada em edital; o que se padronizou foi «graduacao em qualquer area», que e outra coisa e
+     nao e licenciatura. **Consequencia:** o card e candidato, e o edital ainda tem de ser lido. Isso e o
+     mesmo limite que o R-127 ja declara para o termo de busca.
+   - Portanto o caminho e o **(a)**, com a lista sendo uma unica entrada, `assuntos educacionais`, que por
+     casar por palavra inteira pega os dois prefixos (`TECNICO EM` e `ESPECIALISTA EM`) e recusa todo o
+     resto medido. Isso derruba a area de **259 concursos e 1134 linhas** para **3 concursos**.
+2. **Artes: so a docencia, e dança entra.** Palavras dele: «Professor de dança ou artes do ensino medio».
+   Medido: `artes visuais` (4) e `educacao artistica` (2) **ja vem 100% por `artes`**, entao sao termos
+   redundantes; musica, teatro e dança trazem 42 nomes que um filtro de artes nao pega, e a maioria **nao e
+   docencia** (educador social, facilitador de oficinas, instrutor de curso, oficineiro, monitor). A lista
+   final cobre **54 dos 67** nomes reais e recusa os 13 restantes, dos quais 9 sao exatamente oficina e
+   instrutor. **«Ensino medio» nao entrou como palavra exigida**, e essa leitura e minha: nome de cargo
+   quase nunca diz o nivel, e exigir a palavra mataria todos os 54. O nivel esta implicito na docencia de
+   educacao basica, que e o que os nomes dizem.
+   - **Um limite que o mecanismo nao resolve, e e escolha dele:** `PROFESSOR - EDUCACAO ARTISTICA` e
+     `PROFESSOR DE EDUCACAO BASICA - GINASTICA ARTISTICA` tem as mesmas duas palavras (`educacao` e
+     `artistica`), e o filtro nao tem como excluir. Entrei com `educacao artistica` e **aceitei 1 card falso
+     de ginastica** para nao perder os de educacao artistica, que sao reais e recorrentes. Reverter e tirar
+     uma palavra da config.
+3. **Filosofia: fora.** Resposta dele, «nao, so sociologia», e ela **reduz** o que ela recebe hoje: medi que
+   9 dos 13 concursos de filosofia a busca de sociologia nao acha. Fica registrado que o plano **supunha
+   errado** que edital junta sociologia e filosofia no mesmo cargo: dos 7 nomes com filosofia, **zero**
+   citam sociologia. O slug `professor-de-filosofia` sai da config.
+4. **Corte geografico: igual ao de TI.** Palavras dele: «Federais e sul todos, o resto so acima de 10mil
+   (que talvez seja impossivel nessas areas)». A previsao dele esta **errada, e util**: dos 85 concursos
+   fora do Sul e nao federais, 78 tem teto conhecido e **17 passam de 10 mil** (maior: R$ 25.000 em SP;
+   mediana fora do Sul: R$ 5.130). Com a politica de TI, a area recebe **70 dos 152**, e silencia 61 abaixo
+   do corte, 16 municipais inflados e 5 pelo cargo. Repare na geografia real: dos 70, a maioria e do Sul, e
+   o **PR tem so 3**; SC lidera com 44 e SP tem 40.
+5. **Gran: focar no federal.** Achado que mudou a pergunta: o filtro de palavra-chave do Gran roda **antes**
+   da chamada de LLM (`src/core/bot.py`, o filtro antes da extracao), entao calar o Gran e **config, nao
+   codigo**. Medido na pagina de educacao agora: **54 blocos** hoje (54 chamadas de LLM por rodada), **1**
+   bloco com `assuntos educacionais` so, e **13** com a lista que ele escolheu (`assuntos educacionais`,
+   `instituto federal`, `universidade federal`). Escolha dele: os 13, para manter o Gran util onde o TAE
+   mora. Corte de 76% no unico custo de LLM do sistema.
+
+**O que estas respostas fazem com a secao 6:** as pecas 1 e 2 estao entregues (os tickets do cargo e do
+filtro, integrados em 03/12). As pecas 3 e 4 **viraram config**, e a 4 muda de natureza: eu havia escrito que
+desligar o Gran por area «precisa de codigo», e precisa **se o objetivo for remover a porta**; para o
+objetivo real, que era parar de gastar LLM e de mandar ruido, a palavra-chave resolve hoje. Erro meu,
+corrigido aqui. O que sobra de codigo e opcional: remover a porta de vez, e o parametro `uf` do
+`buscar_por_cargo` para fatiar busca que bate no corte de 200, que nenhuma destas areas bate.
+
+## 8. A config que as cinco decisoes produzem, validada pelo loader
+
+Validada em 05/12/2026 pelo `config/loader.py` deste repo: **zero aviso**. O objeto de TI **nao muda**, e
+quem edita o arquivo de segredos e o dono. Os `chat_ids` sao os que ja estao la.
+
+**EDUCACAO** (de 259 concursos e 1134 linhas para 3 concursos):
+
+```json
+{"area": "EDUCACAO", "display_name": "Educacao", "url": "https://blog.grancursosonline.com.br/concursos-educacao/", "chat_ids": ["O_SEU_DE_HOJE"], "keywords_include": ["assuntos educacionais", "instituto federal", "universidade federal"], "keywords_exclude": [], "pci_mcp": true, "pci_mcp_cargos": ["assuntos educacionais", "tecnico em educacao", "especialista em educacao"], "cargos_aceitos": ["assuntos educacionais"], "filtro_salarial": "ativo", "corte_fora_sul": 10000, "ufs_sem_corte": ["PR", "SC", "RS"], "esferas_sem_corte": ["federal"], "cargos_total_inflado": 10, "resumo_filtrados": "semanal"}
+```
+
+**SOCIOLOGIA_ARTES** (70 cards de um universo de 152, e 7 ineditos na primeira rodada):
+
+```json
+{"area": "SOCIOLOGIA_ARTES", "display_name": "Sociologia e Artes", "url": "https://blog.grancursosonline.com.br/concursos-abertos/", "chat_ids": ["O_SEU_DE_HOJE"], "keywords_include": ["sociologia", "artes", "arte", "danca"], "keywords_exclude": [], "pci_mcp": true, "pci_mcp_cargos": ["arte", "artes", "danca", "sociologia"], "cargos_aceitos": ["sociologia", "sociologo", "sociologa", "professor arte", "professor artes", "peb arte", "peb artes", "docente arte", "docente artes", "professor danca", "peb danca", "profissional artes", "educacao artistica"], "filtro_salarial": "ativo", "corte_fora_sul": 10000, "ufs_sem_corte": ["PR", "SC", "RS"], "esferas_sem_corte": ["federal"], "cargos_total_inflado": 10, "resumo_filtrados": "semanal"}
+```
+
+**As portas de HTML saem das duas areas.** O loader avisa, citando a ADR-0001, que rodar `pci_mcp` junto com
+`pci_slugs` duplica trabalho na mesma rodada, e por isso `pci_slugs` sai. Isso **completa a migracao que a
+ADR-0001 decidiu em 22/11 e que nunca aconteceu**, que era a peca 3 do plano. Cobertura nao se perde: a
+busca pelo MCP devolve 152 concursos na area de artes, contra os 56 orgaos que os slugs rendiam.
+
+### A ordem importa, e ela nao e «colar a config»
+
+Medido em 05/12/2026, por leitura pura: a producao esta em `88263fc` (02/12) e o
+`config/loader.py` de la tem **zero** ocorrencia de `cargos_aceitos`. Faltam **64 commits** e **quatro
+tickets integrados** (T-027, T-036, T-037, T-038). O `origin` esta no mesmo atraso.
+
+**Colar a config antes de publicar e implantar piora o sistema**, nao melhora: o `pci_mcp` liga a porta nova
+e a chave `cargos_aceitos` e ignorada por codigo que nao a conhece, entao a area recebe a busca larga **sem
+filtro nenhum**. A ordem e:
+
+1. `push` para o `origin` (decisao do dono, nunca de agente);
+2. implantar no notebook, pelo roteiro que o T-012 deixou;
+3. so entao editar o `MONITOR_TARGETS_JSON` do `~/concursos-secrets/monitor.env`;
+4. conferir que o loader aceitou, e olhar o log da primeira rodada.
+
+**A primeira rodada nao faz enxurrada:** dos 70 cards possiveis em SOCIOLOGIA_ARTES, **63 ja estao no banco**
+e nao saem como novos (a linha deles tem `elegibilidade` nula, nao `filtrado`, entao o caminho e o de
+atualizacao, que so notifica com mudanca de status). Ineditos: **7**. Em EDUCACAO, os 3 ja sao conhecidos,
+entao **0**. Medido por leitura pura do banco de producao em 05/12/2026.
+
+**A lista de cargos vai estar errada na primeira versao, e o jeito de corrigi-la e o `resumo_filtrados`
+semanal**, ligado nas duas areas: ele lista o que o filtro silenciou, com motivo. E o material para ajustar
+com numero em vez de palpite, que e a razao do R-130 existir.
