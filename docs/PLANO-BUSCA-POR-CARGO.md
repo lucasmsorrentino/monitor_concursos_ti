@@ -245,8 +245,9 @@ corrigido aqui. O que sobra de codigo e opcional: remover a porta de vez, e o pa
 
 ## 8. A config que as cinco decisoes produzem, validada pelo loader
 
-Validada em 05/12/2026 pelo `config/loader.py` deste repo: **zero aviso**. O objeto de TI **nao muda**, e
-quem edita o arquivo de segredos e o dono. Os `chat_ids` sao os que ja estao la.
+Validada em 05/12/2026 pelo `config/loader.py` deste repo: **zero aviso**. O objeto de TI nao mudava aqui;
+mudou em 06/12/2026, pelo pedido da secao 9. Quem edita o arquivo de segredos e o dono. Os `chat_ids` sao
+os que ja estao la.
 
 **EDUCACAO** (de 259 concursos e 1134 linhas para 3 concursos):
 
@@ -288,3 +289,105 @@ entao **0**. Medido por leitura pura do banco de producao em 05/12/2026.
 **A lista de cargos vai estar errada na primeira versao, e o jeito de corrigi-la e o `resumo_filtrados`
 semanal**, ligado nas duas areas: ele lista o que o filtro silenciou, com motivo. E o material para ajustar
 com numero em vez de palpite, que e a razao do R-130 existir.
+
+## 9. TI sem nivel medio: o pedido do dono em 06/12/2026
+
+Na letra dele: «Preciso que exclua o cargos de nivel medio/tecnico em TI, ou, se for mais facil, apenas
+ignorar o "tecnico em informatica". Pagam muito pouco.»
+
+Medido em 06/12/2026 na porta do MCP com os 13 termos que a TI usa hoje: **110 concursos, 98 grafias de
+cargo**. Tudo abaixo sai dessa captura, e o veredito e o do `src/core/filtro_cargo.py` deste repo, nao
+estimativa.
+
+### 9.1 As 98 grafias, classificadas pelo nome (a unica evidencia que a porta da)
+
+| classe | grafias | como se reconhece no nome |
+|---|---|---|
+| nivel superior | 48 | `analista`, `tecnologo`, `auditor`, `perito`, `oficial`, `gerente`, `cientista`, ou `nivel superior` escrito |
+| professor | 25 | `professor`, `magisterio`, `formador` |
+| nivel medio/tecnico | 21 | `tecnico`, `auxiliar`, `assistente`, `monitor`, `instrutor`, `oficineiro` |
+| duvidoso | 4 | as quatro grafias de `programador`, que nao dizem o nivel |
+
+**A porta nao informa escolaridade.** O item do MCP tem `cargos`, `cargos_total` e `vagas_salario`, e nao
+tem campo de nivel (o `pci_nacional_scraper` tem um `nivel`, a porta do MCP nao). Entao filtrar por nivel
+e filtrar por nome, com o erro que isso carrega. Esse e o mesmo limite do R-127.
+
+### 9.2 A ideia mais simples nao funciona, e o numero que prova e zero
+
+Tirar `tecnico em informatica` dos termos de busca **nao muda nada do que chega**: dos 110 concursos,
+**zero** sao achados so por esse termo. Os 28 que ele acha, outro termo acha tambem, quase sempre
+`informatica` (61 concursos) ou `tecnologia da informacao` (29). Prefeitura de Pinhais, Tapes, Imbuia,
+CRO/PR: todas vem por dois termos. O termo fica, porque custa **uma chamada HTTP deterministica, sem LLM**,
+e e o que alimenta o `resumo_filtrados` com os nomes recusados. Esse resumo e como um filtro errado
+aparece.
+
+### 9.3 Uma regra pela palavra «tecnico» mataria cargo de nivel superior
+
+Cinco grafias desta captura dizem «tecnico» e sao de nivel superior:
+
+- `TECNICO DE NIVEL SUPERIOR - ANALISTA DE SISTEMAS`
+- `TECNICO DE NIVEL SUPERIOR - ANALISTA DE REDE`
+- `TECNICO DE NIVEL SUPERIOR - DESENVOLVEDOR C# FULL STACK`
+- `TECNICO DE NIVEL SUPERIOR - INFRAESTRUTURA DE TECNOLOGIA DA INFORMACAO`
+- `TECNICO DE NIVEL SUPERIOR - SUPORTE TECNICO E INFRAESTRUTURA DE TI`
+
+mais `TECNOLOGO EM INFORMATICA` e `ANALISTA DE SUPORTE TECNICO`. Por isso a regra nao pode ser «recuse
+quem tem tecnico no nome», e por isso o item `nivel superior` entra na lista: ele resgata os cinco pela
+propria grafia.
+
+### 9.4 O ganho real e 8 concursos, nao 28, porque o crivo salarial roda antes
+
+No `src/core/bot.py` a elegibilidade decide antes do filtro de cargo. Com a politica de hoje
+(`corte_fora_sul: 10000`, `ufs_sem_corte: [PR, SC, RS]`, `esferas_sem_corte: [federal]`,
+`cargos_total_inflado: 10`):
+
+| etapa | concursos |
+|---|---|
+| a porta devolve | 110 |
+| o crivo salarial ja barra hoje | 57 (41 `abaixo_do_corte`, 16 `municipal_inflado`) |
+| chegam ao filtro de cargo | 53 |
+| o filtro de cargo silencia a mais | **8** |
+| card continua, nomeando menos cargos | 7 |
+| intactos | 38 |
+
+**Os 8 sao todos do Sul**, e isso explica o incomodo: Urubici/SC, Matos Costa/SC, Pinhais/PR, Imbuia/SC,
+Tapes/RS, CRO-PR, Arararangua/SC e Passos Maia/SC. O corte de R$ 10 mil nunca os olhou, porque PR, SC e RS
+estao em `ufs_sem_corte` por decisao do dono, que quer ver o que e local. O filtro de cargo e a ferramenta
+certa justamente aqui: ele corta por cargo, e nao mexe na isencao do Sul.
+
+As quatro grafias de `programador` ficam fora da lista, e isso **nao custa concurso nenhum**: os quatro
+concursos delas ja sao barrados pelo crivo salarial. Medido: zero voltam se `programador` entrar na lista.
+
+### 9.5 A config de TI, validada pelo loader (zero aviso, 06/12/2026)
+
+```json
+{"area": "TI", "display_name": "Tecnologia da Informacao", "url": "https://blog.grancursosonline.com.br/concursos-ti/", "chat_ids": ["O_SEU_DE_HOJE"], "keywords_include": ["ti", "tecnologia", "informacao", "sistemas"], "keywords_exclude": ["sociologia", "artes", "pedagogia"], "pci_mcp": true, "pci_mcp_cargos": ["analista de sistemas", "tecnologia da informacao", "desenvolvedor", "programador", "tecnico em informatica", "informatica", "analista de dados", "ciencia da computacao", "banco de dados", "redes", "suporte tecnico", "computacao", "software"], "cargos_aceitos": ["analista", "tecnologo", "nivel superior", "auditor", "perito", "oficial", "gerente", "cientista", "professor", "magisterio"], "filtro_salarial": "ativo", "corte_fora_sul": 10000, "ufs_sem_corte": ["PR", "SC", "RS"], "esferas_sem_corte": ["federal"], "cargos_total_inflado": 10, "resumo_filtrados": "semanal"}
+```
+
+A unica chave que muda e `cargos_aceitos`. Auditoria de falso negativo nesta captura: a lista **aceita 73
+das 98 grafias** e recusa 25, que sao as 21 de nivel medio e as 4 de `programador`. **Nenhuma grafia de
+nivel superior e recusada.**
+
+### 9.6 O que esta mudanca nao toca
+
+- **A porta do Gran nao muda.** O `extrair_dados` devolve `ignorar`, `nome`, `status` e `link`, e nao
+  devolve `cargos`. Item sem lista de cargo passa pela regra 2 (`porta_sem_cargo`), entao os cards que vem
+  da pagina do Gran continuam identicos.
+- **Concurso misto continua chegando.** O filtro so recusa quando a lista tem nome e **nenhum** casa. Um
+  edital com `ANALISTA DE SISTEMAS` e `TECNICO EM INFORMATICA` passa, e o card nomeia so o analista. Sao os
+  7 «card continua, nomeando menos».
+- **O que foi silenciado nao desaparece.** Vai para o log com `[FILTRADO]` e os nomes recusados (R-130), e
+  para o `resumo_filtrados` semanal.
+- **As linhas que ja estao no banco** com `elegibilidade` nula seguem o caminho de atualizacao. Uma linha
+  que virar `filtrado` para de notificar, e volta a notificar sozinha se a lista mudar
+  (`recusa_de_cargo_desfeita`).
+
+### 9.7 A decisao que fica aberta: professor de informatica
+
+A lista acima **aceita** professor, porque o pedido foi sobre nivel medio, nao sobre docencia. O numero,
+porem, e grande: dos 45 cards que sobram, **23 sao professor de informatica ou de ciencia da computacao**
+(IFSP, UFABC, IFG, UFDPar, UFLA, UTFPR, USP, UERR, UFRA, IF Baiano, IFMG, mais prefeituras de SC e RS).
+Metade da area, depois do corte, e docencia.
+
+Tirar `professor` e `magisterio` da lista derruba esses 23 e deixa a TI com 22 cards. E decisao de produto
+do dono, nao do arquiteto, e esta aqui para ser respondida com numero.
