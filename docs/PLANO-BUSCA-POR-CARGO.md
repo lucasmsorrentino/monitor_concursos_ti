@@ -335,7 +335,7 @@ mais `TECNOLOGO EM INFORMATICA` e `ANALISTA DE SUPORTE TECNICO`. Por isso a regr
 quem tem tecnico no nome», e por isso o item `nivel superior` entra na lista: ele resgata os cinco pela
 propria grafia.
 
-### 9.4 O ganho real e 8 concursos, nao 28, porque o crivo salarial roda antes
+### 9.4 O crivo salarial roda antes, e isso muda o tamanho do ganho
 
 No `src/core/bot.py` a elegibilidade decide antes do filtro de cargo. Com a politica de hoje
 (`corte_fora_sul: 10000`, `ufs_sem_corte: [PR, SC, RS]`, `esferas_sem_corte: [federal]`,
@@ -346,11 +346,12 @@ No `src/core/bot.py` a elegibilidade decide antes do filtro de cargo. Com a poli
 | a porta devolve | 110 |
 | o crivo salarial ja barra hoje | 57 (41 `abaixo_do_corte`, 16 `municipal_inflado`) |
 | chegam ao filtro de cargo | 53 |
-| o filtro de cargo silencia a mais | **8** |
+| silenciados por nivel medio/tecnico | **8** |
+| silenciados por docencia (decisao da secao 9.7) | **23** |
 | card continua, nomeando menos cargos | 7 |
-| intactos | 38 |
+| **cards que sobram** | **22** |
 
-**Os 8 sao todos do Sul**, e isso explica o incomodo: Urubici/SC, Matos Costa/SC, Pinhais/PR, Imbuia/SC,
+**Os 8 do nivel medio sao todos do Sul**, e isso explica o incomodo: Urubici/SC, Matos Costa/SC, Pinhais/PR, Imbuia/SC,
 Tapes/RS, CRO-PR, Arararangua/SC e Passos Maia/SC. O corte de R$ 10 mil nunca os olhou, porque PR, SC e RS
 estao em `ufs_sem_corte` por decisao do dono, que quer ver o que e local. O filtro de cargo e a ferramenta
 certa justamente aqui: ele corta por cargo, e nao mexe na isencao do Sul.
@@ -361,12 +362,17 @@ concursos delas ja sao barrados pelo crivo salarial. Medido: zero voltam se `pro
 ### 9.5 A config de TI, validada pelo loader (zero aviso, 06/12/2026)
 
 ```json
-{"area": "TI", "display_name": "Tecnologia da Informacao", "url": "https://blog.grancursosonline.com.br/concursos-ti/", "chat_ids": ["O_SEU_DE_HOJE"], "keywords_include": ["ti", "tecnologia", "informacao", "sistemas"], "keywords_exclude": ["sociologia", "artes", "pedagogia"], "pci_mcp": true, "pci_mcp_cargos": ["analista de sistemas", "tecnologia da informacao", "desenvolvedor", "programador", "tecnico em informatica", "informatica", "analista de dados", "ciencia da computacao", "banco de dados", "redes", "suporte tecnico", "computacao", "software"], "cargos_aceitos": ["analista", "tecnologo", "nivel superior", "auditor", "perito", "oficial", "gerente", "cientista", "professor", "magisterio"], "filtro_salarial": "ativo", "corte_fora_sul": 10000, "ufs_sem_corte": ["PR", "SC", "RS"], "esferas_sem_corte": ["federal"], "cargos_total_inflado": 10, "resumo_filtrados": "semanal"}
+{"area": "TI", "display_name": "Tecnologia da Informacao", "url": "https://blog.grancursosonline.com.br/concursos-ti/", "chat_ids": ["O_SEU_DE_HOJE"], "keywords_include": ["ti", "tecnologia", "informacao", "sistemas"], "keywords_exclude": ["sociologia", "artes", "pedagogia"], "pci_mcp": true, "pci_mcp_cargos": ["analista de sistemas", "tecnologia da informacao", "desenvolvedor", "programador", "tecnico em informatica", "informatica", "analista de dados", "ciencia da computacao", "banco de dados", "redes", "suporte tecnico", "computacao", "software"], "cargos_aceitos": ["analista", "tecnologo", "nivel superior", "auditor", "perito", "oficial", "gerente", "cientista"], "filtro_salarial": "ativo", "corte_fora_sul": 10000, "ufs_sem_corte": ["PR", "SC", "RS"], "esferas_sem_corte": ["federal"], "cargos_total_inflado": 10, "resumo_filtrados": "semanal"}
 ```
 
-A unica chave que muda e `cargos_aceitos`. Auditoria de falso negativo nesta captura: a lista **aceita 73
-das 98 grafias** e recusa 25, que sao as 21 de nivel medio e as 4 de `programador`. **Nenhuma grafia de
-nivel superior e recusada.**
+A unica chave que muda e `cargos_aceitos`. Auditoria de falso negativo nesta captura: a lista **aceita 48
+das 98 grafias** e recusa 50, que sao as 21 de nivel medio, as 25 de docencia e as 4 de `programador`.
+**Nenhuma grafia de nivel superior e recusada.**
+
+Os 22 que sobram, para dar cara ao numero: TCE-ES, Cofen, DPDF, SEAD-MA, IFG, IFFar, IFSP, Camara de
+Paranagua, Prefeitura de Lages, Camara de Sao Francisco do Sul, IMA-SC, Pedras Grandes, Coren-SP, Camara
+de Osasco, Camara de Sertaozinho, FAMESP, SP-Aguas, IPREJUN, Policia Civil do Acre (perito criminal em
+informatica forense), Comando do 6o Distrito Naval, APS e Ministerio da Saude.
 
 ### 9.6 O que esta mudanca nao toca
 
@@ -382,12 +388,19 @@ nivel superior e recusada.**
   que virar `filtrado` para de notificar, e volta a notificar sozinha se a lista mudar
   (`recusa_de_cargo_desfeita`).
 
-### 9.7 A decisao que fica aberta: professor de informatica
+### 9.7 Professor de informatica sai, decidido pelo dono em 06/12/2026
 
-A lista acima **aceita** professor, porque o pedido foi sobre nivel medio, nao sobre docencia. O numero,
-porem, e grande: dos 45 cards que sobram, **23 sao professor de informatica ou de ciencia da computacao**
-(IFSP, UFABC, IFG, UFDPar, UFLA, UTFPR, USP, UERR, UFRA, IF Baiano, IFMG, mais prefeituras de SC e RS).
-Metade da area, depois do corte, e docencia.
+A primeira versao da lista **aceitava** professor, porque o pedido era sobre nivel medio e docencia nao e
+nivel medio. O numero mostrou que isso era meia area: dos 45 cards que a lista daquela versao deixava
+passar, **23 eram professor de informatica ou de ciencia da computacao** (IFSP, UFABC, IFG, UFDPar, UFLA,
+UTFPR, USP, UERR, UFRA, IF Baiano, IFMG, mais prefeituras de SC e RS). Posto o numero, o dono decidiu
+tirar: `professor` e `magisterio` sairam da lista, e a TI ficou com 22 cards.
 
-Tirar `professor` e `magisterio` da lista derruba esses 23 e deixa a TI com 22 cards. E decisao de produto
-do dono, nao do arquiteto, e esta aqui para ser respondida com numero.
+**Tres dos 13 termos de busca passam a render zero**, porque so achavam docencia: `ciencia da computacao`
+(acha 9, sobrevive 0), `computacao` (acha 17, sobrevive 0) e `software` (acha 2, sobrevive 0). Os tres
+ficam na config por enquanto. Motivo: isto e uma captura de um dia, o custo deles e uma chamada HTTP
+deterministica sem LLM, e enquanto estao ali os nomes que eles trazem aparecem no `resumo_filtrados`, que
+e a evidencia para cortar com numero em vez de palpite. Reavaliar depois de algumas semanas de resumo.
+
+O termo `tecnico em informatica` fica pela mesma razao (secao 9.2), com um detalhe que vale registrar: ele
+ainda **sobrevive em 5 concursos**, que sao os mistos, onde o card nomeia o analista e cala o tecnico.
