@@ -1,5 +1,12 @@
 # Deploy — PCI pelo servidor MCP e filtro salarial, no notebook de produção
 
+> **Esta rodada já foi executada. Este documento é o registro dela, não um roteiro a seguir.** Medido na
+> produção em 11/12/2026: o notebook está em `main`, com 193 linhas da porta `pci_mcp` e 99 concursos
+> `filtrado` pela elegibilidade. As premissas das seções 1 a 3 não existem mais (o notebook saiu de
+> `fix/ia-sem-login-e-zai` e o `origin` não está mais em `1eb1a1f`), e o objeto de TI da seção 4 ganhou
+> depois a chave `cargos_aceitos`. O roteiro da rodada seguinte, a da busca por cargo, é
+> `docs/DEPLOY-BUSCA-POR-CARGO.md`.
+
 Roteiro para o Lucas executar sozinho, no notebook, com calma. Segue a ordem de execução: um comando
 por bloco, com **o que você deve ver** depois dele. Se um passo não mostrar o que está escrito, pare
 nele — os passos seguintes assumem que este deu certo.

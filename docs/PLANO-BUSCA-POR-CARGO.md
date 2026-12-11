@@ -270,14 +270,15 @@ busca pelo MCP devolve 152 concursos na area de artes, contra os 56 orgaos que o
 
 Medido em 05/12/2026, por leitura pura: a producao esta em `88263fc` (02/12) e o
 `config/loader.py` de la tem **zero** ocorrencia de `cargos_aceitos`. Faltam **64 commits** e **quatro
-tickets integrados** (T-027, T-036, T-037, T-038). O `origin` esta no mesmo atraso.
+tickets integrados** (a transacao protegida da identidade, os dois textos errados, o cargo que
+sobrevive da porta ate o card, e o filtro por nome de cargo). O `origin` esta no mesmo atraso.
 
 **Colar a config antes de publicar e implantar piora o sistema**, nao melhora: o `pci_mcp` liga a porta nova
 e a chave `cargos_aceitos` e ignorada por codigo que nao a conhece, entao a area recebe a busca larga **sem
 filtro nenhum**. A ordem e:
 
 1. `push` para o `origin` (decisao do dono, nunca de agente);
-2. implantar no notebook, pelo roteiro que o T-012 deixou;
+2. implantar no notebook, pelo roteiro `docs/DEPLOY-BUSCA-POR-CARGO.md`;
 3. so entao editar o `MONITOR_TARGETS_JSON` do `~/concursos-secrets/monitor.env`;
 4. conferir que o loader aceitou, e olhar o log da primeira rodada.
 
