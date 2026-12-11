@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Production state** (measured on the notebook, 11/12/2026): branch `main` at `88263fc`, running daily (last success `20261211`, 152 run logs, 2308 rows). The MCP + eligibility wave **is deployed** for the TI area: 193 rows from `pci_mcp`, 99 `elegivel` and 99 `filtrado`. What is **pending deploy** is the cargo wave, 67 commits and four integrated tickets ahead: the runbook is `docs/DEPLOY-BUSCA-POR-CARGO.md`, and `docs/DEPLOY-PCI-MCP.md` is the record of the round already executed. The `cargos` column and the `cargos_aceitos` key do not exist in production yet. Read `HANDOFF.md` for the incident history (LLM credential, access, open items: leaked Telegram token).
+> **Production state** (measured on the notebook, 11/12/2026): branch `main` at `88263fc`, running daily (last success `20261211`, 152 run logs, 2308 rows). The MCP + eligibility wave **is deployed** for the TI area: 193 rows from `pci_mcp`, 99 `elegivel` and 99 `filtrado`. What is **pending deploy** is the cargo wave, four integrated tickets ahead of production: the runbook is `docs/DEPLOY-BUSCA-POR-CARGO.md`, and `docs/DEPLOY-PCI-MCP.md` is the record of the round already executed. The `cargos` column and the `cargos_aceitos` key do not exist in production yet. Read `HANDOFF.md` for the incident history (LLM credential, access, open items: leaked Telegram token).
 
 ## Project Overview
 

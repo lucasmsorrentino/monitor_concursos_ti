@@ -25,7 +25,8 @@ Leitura direta do notebook, antes de escrever este roteiro:
 
 ## O que esta rodada muda
 
-São 67 commits e quatro tickets integrados desde `88263fc`:
+Desde `88263fc` são quatro tickets integrados, em 68 commits na medida de 11/12/2026 (o número cresce
+com cada commit de documentação, e não é o que importa conferir):
 
 - **a identidade e a escrita passam a viver na mesma transação protegida**, com o cadeado pedido antes
   da busca, e falha de bloqueio do banco ganha nome próprio no log (`BANCO BLOQUEADO`, com a linha que
@@ -79,13 +80,12 @@ git pull
 git log --oneline -3
 ```
 
-**O que você deve ver:** um `Fast-forward` com 67 commits, e no topo do log o commit
-`docs: professor sai da lista de TI, por decisao do dono`. O hash pode ser outro se houver commit novo;
-o que importa é não ser mais `88263fc`.
+**O que você deve ver:** um `Fast-forward` com dezenas de commits. Não confira pelo número nem pela
+mensagem do topo, que mudam: o que importa é o `git log` **não** começar mais em `88263fc`.
 
 ## 3. Dependências: não há nenhuma nova
 
-Medido no diff dos 67 commits: o `requirements.txt` não mudou. Para conferir que a venv está inteira:
+Medido no diff de `88263fc` até o topo: o `requirements.txt` não mudou. Para conferir que a venv está inteira:
 
 ```bash
 .venv/bin/python -c "import requests, dotenv; print('ok')"
